@@ -20,6 +20,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.time.Clock;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -62,6 +63,8 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.AsyncConfigurer;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.SchedulingConfigurer;
+import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
@@ -488,6 +491,48 @@ class TaskExecutionAutoConfigurationTests {
 	}
 
 	@Test
+	void enableAsyncWithAsyncConfigurerConfigurationClassThatDeclaresBeanMethods() {
+		this.contextRunner.withPropertyValues("spring.task.execution.thread-name-prefix=auto-task-")
+			.withUserConfiguration(AsyncConfigurerConfigurationClassWithBeanMethods.class, TestBean.class)
+			.run((context) -> {
+				assertThat(context).hasSingleBean(AsyncConfigurer.class);
+				assertThat(context).hasSingleBean(Clock.class);
+				assertThat(context.getBean(AsyncConfigurer.class))
+					.isInstanceOf(AsyncConfigurerConfigurationClassWithBeanMethods.class);
+				TestBean bean = context.getBean(TestBean.class);
+				String text = bean.echo("something").get();
+				assertThat(text).contains("async-config-").contains("something");
+			});
+	}
+
+	@Test
+	void enableAsyncWithAsyncConfigurerThatAlsoImplementsSchedulingConfigurer() {
+		this.contextRunner.withPropertyValues("spring.task.execution.thread-name-prefix=auto-task-")
+			.withConfiguration(AutoConfigurations.of(TaskSchedulingAutoConfiguration.class))
+			.withUserConfiguration(AsyncAndSchedulingConfigurerConfiguration.class, TestBean.class)
+			.run((context) -> {
+				assertThat(context).hasSingleBean(AsyncConfigurer.class);
+				assertThat(context.getBean(AsyncConfigurer.class)).isInstanceOf(SchedulingConfigurer.class);
+				assertThat(context.getBean(AsyncAndSchedulingConfigurerConfiguration.class).tasksConfigured).isTrue();
+				TestBean bean = context.getBean(TestBean.class);
+				String text = bean.echo("something").get();
+				assertThat(text).contains("async-config-").contains("something");
+			});
+	}
+
+	@Test
+	void enableAsyncWithAsyncConfigurerConfigurationClassWithoutExecutorOverrideThatDeclaresBeanMethods() {
+		this.contextRunner.withPropertyValues("spring.task.execution.thread-name-prefix=auto-task-")
+			.withUserConfiguration(AsyncConfigurerConfigurationClassWithoutExecutorOverride.class, TestBean.class)
+			.run((context) -> {
+				assertThat(context).hasSingleBean(AsyncConfigurer.class);
+				assertThat(context).hasSingleBean(Clock.class);
+				assertThat(context.getBean(AsyncConfigurer.class))
+					.isInstanceOf(AsyncConfigurerConfigurationClassWithoutExecutorOverride.class);
+			});
+	}
+
+	@Test
 	void enableAsyncUsesAutoConfiguredExecutorWhenModeIsForceAndHasPrimaryCustomTaskExecutor() {
 		this.contextRunner
 			.withPropertyValues("spring.task.execution.thread-name-prefix=auto-task-",
@@ -650,6 +695,56 @@ class TaskExecutionAutoConfigurationTests {
 	@Configuration(proxyBeanMethods = false)
 	@EnableAsync
 	static class AsyncConfiguration {
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	@EnableAsync
+	static class AsyncConfigurerConfigurationClassWithBeanMethods implements AsyncConfigurer {
+
+		@Override
+		public Executor getAsyncExecutor() {
+			SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor();
+			executor.setThreadNamePrefix("async-config-");
+			return executor;
+		}
+
+		@Bean
+		Clock clock() {
+			return Clock.systemUTC();
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	@EnableAsync
+	@EnableScheduling
+	static class AsyncAndSchedulingConfigurerConfiguration implements AsyncConfigurer, SchedulingConfigurer {
+
+		private boolean tasksConfigured;
+
+		@Override
+		public Executor getAsyncExecutor() {
+			SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor();
+			executor.setThreadNamePrefix("async-config-");
+			return executor;
+		}
+
+		@Override
+		public void configureTasks(ScheduledTaskRegistrar taskRegistrar) {
+			this.tasksConfigured = true;
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	@EnableAsync
+	static class AsyncConfigurerConfigurationClassWithoutExecutorOverride implements AsyncConfigurer {
+
+		@Bean
+		Clock clock() {
+			return Clock.systemUTC();
+		}
 
 	}
 

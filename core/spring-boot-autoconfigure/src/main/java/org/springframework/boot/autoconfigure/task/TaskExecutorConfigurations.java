@@ -23,6 +23,7 @@ import io.micrometer.context.ContextSnapshot;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.aop.interceptor.AsyncUncaughtExceptionHandler;
+import org.springframework.aop.support.AopProxyUtils;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -45,13 +46,17 @@ import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.core.task.TaskDecorator;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.support.CompositeTaskDecorator;
 import org.springframework.core.task.support.ContextPropagatingTaskDecorator;
 import org.springframework.scheduling.annotation.AsyncConfigurer;
+import org.springframework.scheduling.annotation.SchedulingConfigurer;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.util.ClassUtils;
+import org.springframework.util.ReflectionUtils;
 
 /**
  * {@link TaskExecutor} configurations to be imported by
@@ -190,10 +195,41 @@ class TaskExecutorConfigurations {
 				@Override
 				public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
 					if (bean instanceof AsyncConfigurer asyncConfigurer
-							&& !(bean instanceof ApplicationTaskExecutorAsyncConfigurer)) {
+							&& !(bean instanceof ApplicationTaskExecutorAsyncConfigurer) && isWrappable(bean)) {
 						return new ApplicationTaskExecutorAsyncConfigurer(beanFactory.getObject(), asyncConfigurer);
 					}
 					return bean;
+				}
+
+				/**
+				 * Replacing the bean with a wrapper loses the bean's type, which
+				 * breaks configuration classes that declare {@code @Bean} methods
+				 * (the wrapper is not a valid factory instance) and beans that
+				 * implement other interfaces such as {@link SchedulingConfigurer}.
+				 * Only wrap "plain" {@link AsyncConfigurer} beans.
+				 */
+				private boolean isWrappable(Object bean) {
+					Class<?> beanClass = AopProxyUtils.ultimateTargetClass(bean);
+					if (AnnotatedElementUtils.hasAnnotation(beanClass, Configuration.class)
+							|| hasBeanMethods(beanClass)) {
+						return false;
+					}
+					for (Class<?> interfaceType : ClassUtils.getAllInterfacesForClass(beanClass)) {
+						if (interfaceType != AsyncConfigurer.class) {
+							return false;
+						}
+					}
+					return true;
+				}
+
+				private boolean hasBeanMethods(Class<?> beanClass) {
+					boolean[] hasBeanMethods = { false };
+					ReflectionUtils.doWithMethods(beanClass, (method) -> {
+						if (AnnotatedElementUtils.hasAnnotation(method, Bean.class)) {
+							hasBeanMethods[0] = true;
+						}
+					});
+					return hasBeanMethods[0];
 				}
 			};
 		}
