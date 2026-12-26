@@ -53,7 +53,6 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.support.CompositeTaskDecorator;
 import org.springframework.core.task.support.ContextPropagatingTaskDecorator;
 import org.springframework.scheduling.annotation.AsyncConfigurer;
-import org.springframework.scheduling.annotation.SchedulingConfigurer;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.ReflectionUtils;
@@ -201,13 +200,6 @@ class TaskExecutorConfigurations {
 					return bean;
 				}
 
-				/**
-				 * Replacing the bean with a wrapper loses the bean's type, which
-				 * breaks configuration classes that declare {@code @Bean} methods
-				 * (the wrapper is not a valid factory instance) and beans that
-				 * implement other interfaces such as {@link SchedulingConfigurer}.
-				 * Only wrap "plain" {@link AsyncConfigurer} beans.
-				 */
 				private boolean isWrappable(Object bean) {
 					Class<?> beanClass = AopProxyUtils.ultimateTargetClass(bean);
 					if (AnnotatedElementUtils.hasAnnotation(beanClass, Configuration.class)
