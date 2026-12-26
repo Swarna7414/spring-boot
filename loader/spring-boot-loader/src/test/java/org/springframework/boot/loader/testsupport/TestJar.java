@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.loader.testsupport;
@@ -27,6 +16,8 @@ import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Support class to create or get test jars.
@@ -44,16 +35,17 @@ public abstract class TestJar {
 	}
 
 	public static void create(File file, boolean unpackNested) throws Exception {
-		create(file, unpackNested, false);
+		create(file, unpackNested, null);
 	}
 
-	public static void create(File file, boolean unpackNested, boolean addSignatureFile) throws Exception {
+	public static void create(File file, boolean unpackNested, @Nullable String additionalSignedFileExtension)
+			throws Exception {
 		FileOutputStream fileOutputStream = new FileOutputStream(file);
 		try (JarOutputStream jarOutputStream = new JarOutputStream(fileOutputStream)) {
 			jarOutputStream.setComment("outer");
 			writeManifest(jarOutputStream, "j1");
-			if (addSignatureFile) {
-				writeEntry(jarOutputStream, "META-INF/some.DSA", 0);
+			if (additionalSignedFileExtension != null) {
+				writeEntry(jarOutputStream, "META-INF/some." + additionalSignedFileExtension, 0);
 			}
 			writeEntry(jarOutputStream, "1.dat", 1);
 			writeEntry(jarOutputStream, "2.dat", 2);

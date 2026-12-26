@@ -1,23 +1,11 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.test.json;
 
 import java.io.BufferedReader;
-import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,8 +13,8 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 
-import org.assertj.core.api.Assertions;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.beans.factory.ObjectFactory;
@@ -42,8 +30,10 @@ import org.springframework.util.ReflectionUtils;
 /**
  * Base class for AssertJ based JSON marshal testers. Exposes specific Asserts following a
  * {@code read}, {@code write} or {@code parse} of JSON content. Typically used in
- * combination with an AssertJ {@link Assertions#assertThat(Object) assertThat} call. For
- * example: <pre class="code">
+ * combination with an AssertJ {@link org.assertj.core.api.Assertions#assertThat(Object)
+ * assertThat} call. For example:
+ *
+ * <pre class="code">
  * public class ExampleObjectJsonTests {
  *
  *     private AbstractJsonTester&lt;ExampleObject&gt; json = //...
@@ -56,7 +46,9 @@ import org.springframework.util.ReflectionUtils;
  *     }
  *
  * }
- * </pre> For a complete list of supported assertions see {@link JsonContentAssert} and
+ * </pre>
+ *
+ * For a complete list of supported assertions see {@link JsonContentAssert} and
  * {@link ObjectContentAssert}.
  * <p>
  * To use this library JSONAssert must be on the test classpath.
@@ -295,7 +287,6 @@ public abstract class AbstractJsonMarshalTester<T> {
 		Assert.notNull(resource, "'resource' must not be null");
 		InputStream inputStream = resource.getInputStream();
 		T object = readObject(inputStream, getTypeNotNull());
-		closeQuietly(inputStream);
 		return new ObjectContent<>(this.type, object);
 	}
 
@@ -320,17 +311,7 @@ public abstract class AbstractJsonMarshalTester<T> {
 		verify();
 		Assert.notNull(reader, "'reader' must not be null");
 		T object = readObject(reader, getTypeNotNull());
-		closeQuietly(reader);
 		return new ObjectContent<>(this.type, object);
-	}
-
-	private void closeQuietly(Closeable closeable) {
-		try {
-			closeable.close();
-		}
-		catch (IOException ex) {
-			// Ignore
-		}
 	}
 
 	private void verify() {
@@ -356,7 +337,7 @@ public abstract class AbstractJsonMarshalTester<T> {
 	 * @throws IOException on read error
 	 */
 	protected T readObject(InputStream inputStream, ResolvableType type) throws IOException {
-		BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream));
+		BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8));
 		return readObject(reader, type);
 	}
 

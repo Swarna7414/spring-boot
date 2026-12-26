@@ -1,21 +1,11 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.autoconfigure.context;
 
+import java.io.IOException;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -30,6 +20,7 @@ import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.predicate.RuntimeHintsPredicates;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration.MessageSourceRuntimeHints;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.ContextConsumer;
@@ -40,8 +31,13 @@ import org.springframework.context.NoSuchMessageException;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
+import org.springframework.context.support.ReloadableResourceBundleMessageSource;
+import org.springframework.context.support.ResourceBundleMessageSource;
+import org.springframework.core.io.ClassPathResource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.mock;
 
 /**
  * Tests for {@link MessageSourceAutoConfiguration}.
@@ -53,6 +49,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Marc Becker
  * @author Misagh Moayyed
  * @author Phillip Webb
+ * @author Henrique (henriquejsza)
+ * @author Tanishq Choudhary
  */
 class MessageSourceAutoConfigurationTests {
 
@@ -63,6 +61,44 @@ class MessageSourceAutoConfigurationTests {
 	void testDefaultMessageSource() {
 		this.contextRunner.run((context) -> assertThat(context.getMessage("foo", null, "Foo message", Locale.UK))
 			.isEqualTo("Foo message"));
+	}
+
+	@Test
+	void resourceBasedMessageSourceConfigurerIsAvailableWithoutResourceBundle() {
+		this.contextRunner
+			.run((context) -> assertThat(context).hasSingleBean(ResourceBasedMessageSourceConfigurer.class)
+				.doesNotHaveBean(ResourceBundleMessageSource.class));
+	}
+
+	@Test
+	void resourceBasedMessageSourceConfigurerCanConfigureUserDefinedMessageSource() {
+		this.contextRunner.withUserConfiguration(CustomResourceBasedMessageSourceConfiguration.class)
+			.withPropertyValues("spring.messages.cache-duration=10s", "spring.messages.fallback-to-system-locale=false",
+					"spring.messages.always-use-message-format=true",
+					"spring.messages.use-code-as-default-message=true")
+			.run((context) -> {
+				assertThat(context).hasSingleBean(ResourceBasedMessageSourceConfigurer.class)
+					.hasSingleBean(ReloadableResourceBundleMessageSource.class);
+				assertThat(context.getBean(ReloadableResourceBundleMessageSource.class))
+					.hasFieldOrPropertyWithValue("cacheMillis", 10_000L)
+					.hasFieldOrPropertyWithValue("fallbackToSystemLocale", false)
+					.hasFieldOrPropertyWithValue("alwaysUseMessageFormat", true)
+					.hasFieldOrPropertyWithValue("useCodeAsDefaultMessage", true);
+			});
+	}
+
+	@Test
+	@WithTestMessagesPropertiesResource
+	void autoConfiguredMessageSourceUsesUserDefinedConfigurer() {
+		ResourceBasedMessageSourceConfigurer configurer = mock(ResourceBasedMessageSourceConfigurer.class);
+		this.contextRunner.withBean(ResourceBasedMessageSourceConfigurer.class, () -> configurer)
+			.withPropertyValues("spring.messages.basename=test/messages")
+			.run((context) -> {
+				assertThat(context).hasSingleBean(ResourceBasedMessageSourceConfigurer.class)
+					.hasSingleBean(ResourceBundleMessageSource.class);
+				assertThat(context.getBean(ResourceBasedMessageSourceConfigurer.class)).isSameAs(configurer);
+				then(configurer).should().configure(context.getBean(ResourceBundleMessageSource.class));
+			});
 	}
 
 	@Test
@@ -80,6 +116,22 @@ class MessageSourceAutoConfigurationTests {
 		this.contextRunner.withPropertyValues("spring.messages.basename=test.messages").run((context) -> {
 			assertThat(context).hasSingleBean(MessageSource.class);
 			assertThat(context.getMessage("foo", null, "Foo message", Locale.UK)).isEqualTo("bar");
+		});
+	}
+
+	@Test
+	@WithResource(name = "test/isolated-messages.properties", content = "foo=bar")
+	void propertiesBundleIsDetectedAfterPreviousContextCouldNotLoadIt() throws IOException {
+		ApplicationContextRunner runner = this.contextRunner
+			.withPropertyValues("spring.messages.basename=test/isolated-messages");
+		try (FilteredClassLoader classLoader = new FilteredClassLoader(
+				new ClassPathResource("test/isolated-messages.properties"))) {
+			runner.withClassLoader(classLoader)
+				.run((context) -> assertThat(context).doesNotHaveBean(ResourceBundleMessageSource.class));
+		}
+		runner.run((context) -> {
+			assertThat(context).hasSingleBean(ResourceBundleMessageSource.class);
+			assertThat(context.getMessage("foo", null, Locale.UK)).isEqualTo("bar");
 		});
 	}
 
@@ -127,6 +179,29 @@ class MessageSourceAutoConfigurationTests {
 
 	@Test
 	@WithTestMessagesPropertiesResource
+	@WithTestMessages2PropertiesResource
+	void testMultipleMessageSourceCreatedWithIndexedBasename() {
+		this.contextRunner
+			.withPropertyValues("spring.messages.basename[0]=test/messages",
+					"spring.messages.basename[1]=test/messages2")
+			.run((context) -> {
+				assertThat(context.getMessage("foo", null, "Foo message", Locale.UK)).isEqualTo("bar");
+				assertThat(context.getMessage("foo-foo", null, "Foo-Foo message", Locale.UK)).isEqualTo("bar-bar");
+			});
+	}
+
+	@Test
+	@WithResource(name = "test/my messages.properties", content = "foo=bar")
+	void testMultipleMessageSourceCreatedWithSpacesInBasename() {
+		this.contextRunner.withPropertyValues("spring.messages.basename=test/my messages, test/messages2")
+			.run((context) -> {
+				assertThat(context).hasSingleBean(MessageSource.class);
+				assertThat(context.getMessage("foo", null, "Foo message", Locale.UK)).isEqualTo("bar");
+			});
+	}
+
+	@Test
+	@WithTestMessagesPropertiesResource
 	@Disabled("Expected to fail per gh-1075")
 	@WithResource(name = "application-switch-messages.properties", content = "spring.messages.basename:test/messages")
 	void testMessageSourceFromPropertySourceAnnotation() {
@@ -142,6 +217,17 @@ class MessageSourceAutoConfigurationTests {
 			.withPropertyValues("spring.messages.basename=test/messages",
 					"spring.messages.common-messages=classpath:test/common-messages.properties")
 			.run((context) -> assertThat(context.getMessage("hello", null, "Hello!", Locale.UK)).isEqualTo("world"));
+	}
+
+	@Test
+	@WithTestMessagesPropertiesResource
+	@WithResource(name = "test/common-messages.properties", content = "hello=Some text with some swedish öäå!")
+	void testCommonMessagesEncodingWorks() {
+		this.contextRunner
+			.withPropertyValues("spring.messages.basename=test/messages",
+					"spring.messages.common-messages=classpath:test/common-messages.properties")
+			.run((context) -> assertThat(context.getMessage("hello", null, "Hello!", Locale.UK))
+				.isEqualTo("Some text with some swedish öäå!"));
 	}
 
 	@Test
@@ -252,6 +338,18 @@ class MessageSourceAutoConfigurationTests {
 		@Bean
 		MessageSource messageSource() {
 			return new TestMessageSource();
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class CustomResourceBasedMessageSourceConfiguration {
+
+		@Bean
+		ReloadableResourceBundleMessageSource messageSource(ResourceBasedMessageSourceConfigurer configurer) {
+			ReloadableResourceBundleMessageSource messageSource = new ReloadableResourceBundleMessageSource();
+			configurer.configure(messageSource);
+			return messageSource;
 		}
 
 	}

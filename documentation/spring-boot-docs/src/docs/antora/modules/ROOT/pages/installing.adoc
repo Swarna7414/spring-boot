@@ -34,9 +34,7 @@ Spring Boot is compatible with Apache Maven 3.6.3 or later.
 If you do not already have Maven installed, you can follow the instructions at https://maven.apache.org.
 
 TIP: On many operating systems, Maven can be installed with a package manager.
-If you use OSX Homebrew, try `brew install maven`.
-Ubuntu users can run `sudo apt-get install maven`.
-Windows users with https://chocolatey.org/[Chocolatey] can run `choco install maven` from an elevated (administrator) prompt.
+For further details, see the examples for https://maven.apache.org/install.html#macos[macOS], https://maven.apache.org/install.html#linux[Linux], and https://maven.apache.org/install.html#windows[Windows] in Maven's documentation.
 
 Spring Boot dependencies use the `org.springframework.boot` group id.
 Typically, your Maven POM file inherits from the `spring-boot-starter-parent` project and declares dependencies to one or more xref:reference:using/build-systems.adoc#using.build-systems.starters[starters].
@@ -90,7 +88,7 @@ You can download the Spring CLI distribution from one of the following locations
 endif::[]
 
 
-Once downloaded, follow the {url-github-raw}/cli/spring-boot-tools/spring-boot-cli/src/main/content/INSTALL.txt[INSTALL.txt] instructions from the unpacked archive.
+Once downloaded, follow the {url-github-raw}/cli/spring-boot-cli/src/main/content/INSTALL.txt[INSTALL.txt] instructions from the unpacked archive.
 In summary, there is a `spring` script (`spring.bat` for Windows) in a `bin/` directory in the `.zip` file.
 Alternatively, you can use `java -jar` with the `.jar` file (the script helps you to be sure that the classpath is set correctly).
 

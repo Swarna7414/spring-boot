@@ -3,7 +3,7 @@
 
 Spring Boot provides various convenient ways to call remote REST services.
 If you are developing a non-blocking reactive application and you're using Spring WebFlux, then you can use javadoc:org.springframework.web.reactive.function.client.WebClient[].
-If you prefer imperative APIs then you can use javadoc:org.springframework.web.client.RestClient[] or javadoc:org.springframework.web.client.RestTemplate[].
+If you prefer imperative APIs then you can use javadoc:org.springframework.web.client.RestClient[].
 
 
 
@@ -116,7 +116,7 @@ The javadoc:org.springframework.web.client.RestClient[] interface provides a fun
 
 Spring Boot creates and pre-configures a prototype javadoc:org.springframework.web.client.RestClient$Builder[] bean for you.
 It is strongly advised to inject it in your components and use it to create javadoc:org.springframework.web.client.RestClient[] instances.
-Spring Boot is configuring that builder with javadoc:org.springframework.boot.http.converter.autoconfigure.HttpMessageConverters[] and an appropriate javadoc:org.springframework.http.client.ClientHttpRequestFactory[].
+Spring Boot is configuring that builder with javadoc:org.springframework.http.converter.HttpMessageConverters[] and an appropriate javadoc:org.springframework.http.client.ClientHttpRequestFactory[].
 
 The following code shows a typical example:
 
@@ -159,67 +159,10 @@ include-code::settings/MyService[]
 
 
 
-[[io.rest-client.resttemplate]]
-== RestTemplate
-
-Spring Framework's javadoc:org.springframework.web.client.RestTemplate[] class predates javadoc:org.springframework.web.client.RestClient[] and is the classic way that many applications use to call remote REST services.
-You might choose to use javadoc:org.springframework.web.client.RestTemplate[] when you have existing code that you don't want to migrate to javadoc:org.springframework.web.client.RestClient[], or because you're already familiar with the javadoc:org.springframework.web.client.RestTemplate[] API.
-
-Since javadoc:org.springframework.web.client.RestTemplate[] instances often need to be customized before being used, Spring Boot does not provide any single auto-configured javadoc:org.springframework.web.client.RestTemplate[] bean.
-It does, however, auto-configure a javadoc:org.springframework.boot.restclient.RestTemplateBuilder[], which can be used to create javadoc:org.springframework.web.client.RestTemplate[] instances when needed.
-The auto-configured javadoc:org.springframework.boot.restclient.RestTemplateBuilder[] ensures that sensible javadoc:org.springframework.boot.http.converter.autoconfigure.HttpMessageConverters[] and an appropriate javadoc:org.springframework.http.client.ClientHttpRequestFactory[] are applied to javadoc:org.springframework.web.client.RestTemplate[] instances.
-
-The following code shows a typical example:
-
-include-code::MyService[]
-
-javadoc:org.springframework.boot.restclient.RestTemplateBuilder[] includes a number of useful methods that can be used to quickly configure a javadoc:org.springframework.web.client.RestTemplate[].
-For example, to add BASIC authentication support, you can use `builder.basicAuthentication("user", "password").build()`.
-
-
-
-[[io.rest-client.resttemplate.customization]]
-=== RestTemplate Customization
-
-There are three main approaches to javadoc:org.springframework.web.client.RestTemplate[] customization, depending on how broadly you want the customizations to apply.
-
-To make the scope of any customizations as narrow as possible, inject the auto-configured javadoc:org.springframework.boot.restclient.RestTemplateBuilder[] and then call its methods as required.
-Each method call returns a new javadoc:org.springframework.boot.restclient.RestTemplateBuilder[] instance, so the customizations only affect this use of the builder.
-
-To make an application-wide, additive customization, use a javadoc:org.springframework.boot.restclient.RestTemplateCustomizer[] bean.
-All such beans are automatically registered with the auto-configured javadoc:org.springframework.boot.restclient.RestTemplateBuilder[] and are applied to any templates that are built with it.
-
-The following example shows a customizer that configures the use of a proxy for all hosts except `192.168.0.5`:
-
-include-code::MyRestTemplateCustomizer[]
-
-Finally, you can define your own javadoc:org.springframework.boot.restclient.RestTemplateBuilder[] bean.
-Doing so will replace the auto-configured builder.
-If you want any javadoc:org.springframework.boot.restclient.RestTemplateCustomizer[] beans to be applied to your custom builder, as the auto-configuration would have done, configure it using a javadoc:org.springframework.boot.restclient.autoconfigure.RestTemplateBuilderConfigurer[].
-The following example exposes a javadoc:org.springframework.boot.restclient.RestTemplateBuilder[] that matches what Spring Boot's auto-configuration would have done, except that custom connect and read timeouts are also specified:
-
-include-code::MyRestTemplateBuilderConfiguration[]
-
-The most extreme (and rarely used) option is to create your own javadoc:org.springframework.boot.restclient.RestTemplateBuilder[] bean without using a configurer.
-In addition to replacing the auto-configured builder, this also prevents any javadoc:org.springframework.boot.restclient.RestTemplateCustomizer[] beans from being used.
-
-TIP: You can also change the xref:io/rest-client.adoc#io.rest-client.clienthttprequestfactory.configuration[global HTTP client configuration].
-
-
-
-[[io.rest-client.resttemplate.ssl]]
-=== RestTemplate SSL Support
-
-If you need custom SSL configuration on the javadoc:org.springframework.web.client.RestTemplate[], you can apply an xref:features/ssl.adoc#features.ssl.bundles[SSL bundle] to the javadoc:org.springframework.boot.restclient.RestTemplateBuilder[] as shown in this example:
-
-include-code::MyService[]
-
-
-
 [[io.rest-client.clienthttprequestfactory]]
-== HTTP Client Detection for RestClient and RestTemplate
+== HTTP Client Detection for RestClient
 
-Spring Boot will auto-detect which HTTP client to use with javadoc:org.springframework.web.client.RestClient[] and javadoc:org.springframework.web.client.RestTemplate[] depending on the libraries available on the application classpath.
+Spring Boot will auto-detect which HTTP client to use with javadoc:org.springframework.web.client.RestClient[] depending on the libraries available on the application classpath.
 In order of preference, the following clients are supported:
 
 . Apache HttpClient
@@ -228,7 +171,7 @@ In order of preference, the following clients are supported:
 . JDK client (`java.net.http.HttpClient`)
 . Simple JDK client (`java.net.HttpURLConnection`)
 
-If multiple clients are available on the classpath, and not global configuration is provided, the most preferred client will be used.
+If multiple clients are available on the classpath, and no global configuration is provided, the most preferred client will be used.
 
 
 
@@ -281,7 +224,7 @@ Instead of directly using a javadoc:org.springframework.web.client.RestClient[] 
 
 HTTP Service interfaces defines a service contract by using methods that are annotated with javadoc:org.springframework.web.service.annotation.HttpExchange[format=annotation], or more typically the method specific variants (javadoc:org.springframework.web.service.annotation.GetExchange[format=annotation], javadoc:org.springframework.web.service.annotation.PostExchange[format=annotation], javadoc:org.springframework.web.service.annotation.DeleteExchange[format=annotation], etc).
 
-For example, the following code defines an HTTP Service for an an "`echo`" API that will return a JSON object containing an echo of the request.
+For example, the following code defines an HTTP Service for an "`echo`" API that will return a JSON object containing an echo of the request.
 
 include-code::EchoService[]
 
@@ -364,6 +307,7 @@ You can use properties to configure aspects such as:
 * Any default headers that should be sent.
 * API versioning configuration.
 * Redirect settings.
+* Cookie handling settings.
 * Connection and read timeouts.
 * SSL bundles to use.
 
@@ -374,8 +318,8 @@ For example, the properties below will:
 * Configure all HTTP clients to use a one second connect timeout (unless otherwise overridden).
 * Configure HTTP Service clients in the "`echo`" group to:
 ** Use a specific base URL.
-** Have a two second read timeout.
-** Insert API version information using an `X-Version` header.
+** Have a one-second connect timeout.
+** Have a two-second read timeout.
 
 [configprops,yaml]
 ----
@@ -386,11 +330,8 @@ spring:
     serviceclient:
       echo:
         base-url: "https://echo.zuplo.io"
-        read-timeout: 2s;
-        apiversion:
-          default: 1.0.0
-          insert:
-            header: X-Version
+        connect-timeout: 2s
+        read-timeout: 2s
 ----
 
 
@@ -431,6 +372,7 @@ These include:
 * Connection Timeouts.
 * Read Timeouts.
 * How HTTP redirects should be handled.
+* How HTTP cookies should be handled.
 * Which SSL bundle should be used when connecting.
 
 These common settings are represented by the javadoc:org.springframework.boot.http.client.HttpClientSettings[] class which can be passed into the `build(...)` methods of javadoc:org.springframework.boot.http.client.reactive.ClientHttpConnectorBuilder[] and javadoc:org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder[].
@@ -445,4 +387,42 @@ spring:
       connect-timeout: 2s
       read-timeout: 1s
       redirects: dont-follow
+      cookie-handling: disable
 ----
+
+When `spring.http.clients.cookie-handling` is not set, the default cookie handling of the underlying HTTP client library is used.
+These defaults vary: for example, the Apache HttpComponents and Jetty clients store cookies and send them with subsequent requests whereas the JDK client ignores them.
+When cookie handling is enabled, each underlying HTTP client instance uses its own cookie store.
+Reactor Netty and the `simple` request factory do not support cookie handling so `enable` will fail with those clients and `enable-when-possible` will leave them unchanged.
+
+
+
+[[io.rest-client.global-configuration.inetaddress-filtering]]
+=== InetAddress Filtering and SSRF Protection
+
+It's sometimes useful to limit the remote addresses that an HTTP client is permitted to call.
+This technique can be especially useful when hardening your application against Server-Side Request Forgery (SSRF) attacks.
+
+To limit the address that a client can call, you can use an javadoc:org.springframework.boot.http.client.InetAddressFilter[] which will only allow outgoing calls to addresses that match the filter.
+The filter is a functional interface and you can either create your own implementation, or use one of the convenient factory methods.
+
+Filters may be applied to the javadoc:org.springframework.boot.http.client.HttpClientSettings[] you used when building a client:
+
+include-code::MyService[]
+
+Or you can also define one as a javadoc:org.springframework.context.annotation.Bean[format=annotation] if you want to apply it to all auto-configured HTTP client builders:
+
+include-code::MyHttpClientConfiguration[]
+
+[NOTE]
+====
+The javadoc:org.springframework.boot.http.client.InetAddressFilter[] can only be used to filter requests that originate from your Spring Boot application.
+If your HTTP client is configured to use a proxy, for example if you're using the Jetty HTTP Client and configure a javadoc:org.eclipse.jetty.client.HttpProxy[], the filter will not restrict calls that the proxy makes on your behalf.
+
+This is due to the fact that the `InetAddressFilter` only filters IP addresses.
+When a proxy server is used, the requested host is sent as an HTTP header and the proxy server performs the IP resolution.
+The Spring Boot application may not be able to resolve the host, or may get a different IP address than the proxy server if the a load balancing DNS is being used.
+
+If you use a proxy, you should add the restrictions you need on the proxy server iteself.
+In your Spring Boot application, you can use an javadoc:org.springframework.boot.http.client.InetAddressFilter[] to ensure that only the proxy server can be reached.
+====

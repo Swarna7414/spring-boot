@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.webflux.autoconfigure.actuate.web;
@@ -58,6 +47,7 @@ import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroups;
 import org.springframework.boot.webflux.actuate.endpoint.web.AdditionalHealthEndpointPathsWebFluxHandlerMapping;
 import org.springframework.boot.webflux.actuate.endpoint.web.WebFluxEndpointHandlerMapping;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Role;
 import org.springframework.core.codec.Encoder;
 import org.springframework.core.env.Environment;
@@ -114,21 +104,6 @@ public class WebFluxEndpointManagementContextConfiguration {
 	}
 
 	@Bean
-	@ConditionalOnManagementPort(ManagementPortType.DIFFERENT)
-	@ConditionalOnAvailableEndpoint(endpoint = HealthEndpoint.class, exposure = EndpointExposure.WEB)
-	@ConditionalOnBean(HealthEndpoint.class)
-	public AdditionalHealthEndpointPathsWebFluxHandlerMapping managementHealthEndpointWebFluxHandlerMapping(
-			WebEndpointsSupplier webEndpointsSupplier, HealthEndpointGroups groups) {
-		Collection<ExposableWebEndpoint> webEndpoints = webEndpointsSupplier.getEndpoints();
-		ExposableWebEndpoint healthEndpoint = webEndpoints.stream()
-			.filter((endpoint) -> endpoint.getEndpointId().equals(HealthEndpoint.ID))
-			.findFirst()
-			.orElse(null);
-		return new AdditionalHealthEndpointPathsWebFluxHandlerMapping(new EndpointMapping(""), healthEndpoint,
-				groups.getAllWithAdditionalPath(WebServerNamespace.MANAGEMENT));
-	}
-
-	@Bean
 	@ConditionalOnMissingBean
 	@SuppressWarnings("removal")
 	@Deprecated(since = "3.3.5", forRemoval = true)
@@ -159,6 +134,27 @@ public class WebFluxEndpointManagementContextConfiguration {
 			ObjectProvider<org.springframework.boot.actuate.endpoint.jackson.EndpointJackson2ObjectMapper> endpointJsonMapper) {
 		return new ServerCodecConfigurerEndpointJackson2JsonMapperBeanPostProcessor(
 				SingletonSupplier.of(endpointJsonMapper::getObject));
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	@ConditionalOnClass(HealthEndpoint.class)
+	static class HealthConfiguration {
+
+		@Bean
+		@ConditionalOnManagementPort(ManagementPortType.DIFFERENT)
+		@ConditionalOnAvailableEndpoint(endpoint = HealthEndpoint.class, exposure = EndpointExposure.WEB)
+		@ConditionalOnBean(HealthEndpoint.class)
+		AdditionalHealthEndpointPathsWebFluxHandlerMapping managementHealthEndpointWebFluxHandlerMapping(
+				WebEndpointsSupplier webEndpointsSupplier, HealthEndpointGroups groups) {
+			Collection<ExposableWebEndpoint> webEndpoints = webEndpointsSupplier.getEndpoints();
+			ExposableWebEndpoint healthEndpoint = webEndpoints.stream()
+				.filter((endpoint) -> endpoint.getEndpointId().equals(HealthEndpoint.ID))
+				.findFirst()
+				.orElse(null);
+			return new AdditionalHealthEndpointPathsWebFluxHandlerMapping(new EndpointMapping(""), healthEndpoint,
+					groups.getAllWithAdditionalPath(WebServerNamespace.MANAGEMENT));
+		}
+
 	}
 
 	/**
@@ -206,7 +202,7 @@ public class WebFluxEndpointManagementContextConfiguration {
 	 * for {@link OperationResponseBody} to
 	 * {@link org.springframework.http.codec.json.Jackson2JsonEncoder} instances.
 	 *
-	 * @deprecated since 4.0.0 for removal in 4.2.0 in favor of Jackson 3.
+	 * @deprecated since 4.0.0 for removal in 4.3.0 in favor of Jackson 3.
 	 */
 	@Deprecated(since = "4.0.0", forRemoval = true)
 	@SuppressWarnings("removal")

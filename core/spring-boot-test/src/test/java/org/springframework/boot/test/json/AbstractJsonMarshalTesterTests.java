@@ -1,27 +1,18 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.test.json;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
 import java.io.StringReader;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -40,7 +31,12 @@ import org.springframework.util.FileCopyUtils;
 import org.springframework.util.ReflectionUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatException;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 
 /**
  * Tests for {@link AbstractJsonMarshalTester}.
@@ -54,6 +50,8 @@ abstract class AbstractJsonMarshalTesterTests {
 	private static final String MAP_JSON = "{\"a\":" + JSON + "}";
 
 	private static final String ARRAY_JSON = "[" + JSON + "]";
+
+	private static final String TRUNCATED_JSON = "{\"name\":\"Spring\",";
 
 	private static final ExampleObject OBJECT = createExampleObject("Spring", 123);
 
@@ -76,7 +74,7 @@ abstract class AbstractJsonMarshalTesterTests {
 	@Test
 	void writeArrayShouldReturnJsonContent() throws Exception {
 		ResolvableType type = ResolvableTypes.get("arrayOfExampleObject");
-		ExampleObject[] value = new ExampleObject[] { OBJECT };
+		ExampleObject[] value = { OBJECT };
 		JsonContent<Object> content = createTester(type).write(value);
 		assertThat(content).isEqualToJson(ARRAY_JSON);
 	}
@@ -139,6 +137,14 @@ abstract class AbstractJsonMarshalTesterTests {
 	}
 
 	@Test
+	void readInputStreamWhenContentIsNotAsciiShouldDecodeUtf8() throws Exception {
+		String json = "{\"name\":\"Spring äöü€\",\"age\":123}";
+		InputStream stream = new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8));
+		AbstractJsonMarshalTester<Object> tester = createTester(TYPE);
+		assertThat(tester.read(stream)).isEqualTo(createExampleObject("Spring äöü€", 123));
+	}
+
+	@Test
 	void readResourceShouldReturnObject() throws Exception {
 		Resource resource = new ByteArrayResource(JSON.getBytes());
 		AbstractJsonMarshalTester<Object> tester = createTester(TYPE);
@@ -146,10 +152,46 @@ abstract class AbstractJsonMarshalTesterTests {
 	}
 
 	@Test
+	void readResourceShouldCloseInputStream() throws IOException {
+		Resource resource = mock();
+		InputStream stream = spy(new ByteArrayInputStream(JSON.getBytes()));
+		given(resource.getInputStream()).willReturn(stream);
+		AbstractJsonMarshalTester<Object> tester = createTester(TYPE);
+		assertThat(tester.read(stream)).isEqualTo(OBJECT);
+		then(stream).should().close();
+	}
+
+	@Test
+	void readResourceWhenReadFailsShouldCloseInputStream() throws IOException {
+		Resource resource = mock();
+		InputStream stream = spy(new ByteArrayInputStream(TRUNCATED_JSON.getBytes()));
+		given(resource.getInputStream()).willReturn(stream);
+		AbstractJsonMarshalTester<Object> tester = createTester(TYPE);
+		assertThatException().isThrownBy(() -> tester.read(resource));
+		then(stream).should().close();
+	}
+
+	@Test
 	void readReaderShouldReturnObject() throws Exception {
 		Reader reader = new StringReader(JSON);
 		AbstractJsonMarshalTester<Object> tester = createTester(TYPE);
 		assertThat(tester.read(reader)).isEqualTo(OBJECT);
+	}
+
+	@Test
+	void readReaderShouldCloseReader() throws IOException {
+		Reader reader = spy(new StringReader(JSON));
+		AbstractJsonMarshalTester<Object> tester = createTester(TYPE);
+		assertThat(tester.read(reader)).isEqualTo(OBJECT);
+		then(reader).should().close();
+	}
+
+	@Test
+	void readReaderWhenReadFailsShouldCloseReader() throws IOException {
+		Reader reader = spy(new StringReader(TRUNCATED_JSON));
+		AbstractJsonMarshalTester<Object> tester = createTester(TYPE);
+		assertThatException().isThrownBy(() -> tester.read(reader));
+		then(reader).should().close();
 	}
 
 	@Test

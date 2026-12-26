@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build.bom.bomr;
@@ -26,10 +15,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.springframework.boot.build.bom.bomr.version.DependencyVersion;
+import org.springframework.boot.build.properties.BuildType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.LinkedCaseInsensitiveMap;
-import org.springframework.web.client.RestOperations;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
 
 /**
  * Release schedule for Spring projects, retrieved from
@@ -39,22 +28,27 @@ import org.springframework.web.client.RestTemplate;
  */
 class ReleaseSchedule {
 
-	private static final Pattern LIBRARY_AND_VERSION = Pattern.compile("([A-Za-z0-9 ]+) ([0-9A-Za-z.-]+)");
+	private final RestClient rest;
 
-	private final RestOperations rest;
+	private final Pattern libraryAndVersion;
 
-	ReleaseSchedule() {
-		this(new RestTemplate());
+	ReleaseSchedule(BuildType buildType) {
+		this(buildType, RestClient.create());
 	}
 
-	ReleaseSchedule(RestOperations rest) {
+	ReleaseSchedule(BuildType buildType, RestClient rest) {
 		this.rest = rest;
+		this.libraryAndVersion = (buildType == BuildType.OPEN_SOURCE)
+				? Pattern.compile("([A-Za-z0-9 ]+) ([0-9A-Za-z.-]+)")
+				: Pattern.compile("([A-Za-z0-9 ]+) ([0-9A-Za-z.-]+)( \\(Enterprise\\))?");
 	}
 
 	@SuppressWarnings({ "unchecked", "rawtypes" })
 	Map<String, List<Release>> releasesBetween(OffsetDateTime start, OffsetDateTime end) {
-		ResponseEntity<List> response = this.rest
-			.getForEntity("https://calendar.spring.io/releases?start=" + start + "&end=" + end, List.class);
+		ResponseEntity<List> response = this.rest.get()
+			.uri("https://calendar.spring.io/releases?start=" + start + "&end=" + end)
+			.retrieve()
+			.toEntity(List.class);
 		List<Map<String, String>> body = response.getBody();
 		Map<String, List<Release>> releasesByLibrary = new LinkedCaseInsensitiveMap<>();
 		body.stream()
@@ -68,7 +62,7 @@ class ReleaseSchedule {
 	private Release asRelease(Map<String, String> entry) {
 		LocalDate due = LocalDate.parse(entry.get("start"));
 		String title = entry.get("title");
-		Matcher matcher = LIBRARY_AND_VERSION.matcher(title);
+		Matcher matcher = this.libraryAndVersion.matcher(title);
 		if (!matcher.matches()) {
 			return null;
 		}

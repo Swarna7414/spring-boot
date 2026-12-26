@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.devtools.restart;
@@ -357,11 +346,11 @@ public class Restarter {
 			Field field = type.getDeclaredField(fieldName);
 			field.setAccessible(true);
 			Object instance = field.get(null);
-			if (instance instanceof Set) {
-				((Set<?>) instance).clear();
+			if (instance instanceof Set<?> set) {
+				set.clear();
 			}
-			if (instance instanceof Map) {
-				((Map<?, ?>) instance).keySet().removeIf(this::isFromRestartClassLoader);
+			if (instance instanceof Map<?, ?> map) {
+				map.keySet().removeIf(this::isFromRestartClassLoader);
 			}
 		}
 		catch (Exception ex) {
@@ -371,8 +360,9 @@ public class Restarter {
 		}
 	}
 
-	private boolean isFromRestartClassLoader(Object object) {
-		return (object instanceof Class && ((Class<?>) object).getClassLoader() instanceof RestartClassLoader);
+	private boolean isFromRestartClassLoader(Object candidate) {
+		return (candidate instanceof Class<?> candidateClass
+				&& candidateClass.getClassLoader() instanceof RestartClassLoader);
 	}
 
 	/**
@@ -450,7 +440,7 @@ public class Restarter {
 		return value;
 	}
 
-	public Object removeAttribute(String name) {
+	public @Nullable Object removeAttribute(String name) {
 		return this.attributes.remove(name);
 	}
 

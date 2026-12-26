@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jetty.servlet;
@@ -58,11 +47,12 @@ import org.eclipse.jetty.server.NetworkConnectionLimit;
 import org.eclipse.jetty.server.Request;
 import org.eclipse.jetty.server.Response;
 import org.eclipse.jetty.server.Server;
-import org.eclipse.jetty.server.handler.StatisticsHandler;
+import org.eclipse.jetty.server.handler.GracefulHandler;
 import org.eclipse.jetty.session.DefaultSessionCache;
 import org.eclipse.jetty.session.FileSessionDataStore;
 import org.eclipse.jetty.session.SessionConfig;
 import org.eclipse.jetty.util.Callback;
+import org.eclipse.jetty.util.component.LifeCycle;
 import org.eclipse.jetty.util.resource.Resource;
 import org.eclipse.jetty.util.resource.ResourceFactory;
 import org.eclipse.jetty.util.resource.URLResourceFactory;
@@ -75,6 +65,7 @@ import org.springframework.boot.jetty.JettyWebServer;
 import org.springframework.boot.jetty.JettyWebServerFactory;
 import org.springframework.boot.web.error.ErrorPage;
 import org.springframework.boot.web.server.Cookie.SameSite;
+import org.springframework.boot.web.server.ForwardedRequestHeaders;
 import org.springframework.boot.web.server.MimeMappings;
 import org.springframework.boot.web.server.Shutdown;
 import org.springframework.boot.web.server.Ssl;
@@ -112,6 +103,7 @@ import org.springframework.util.StringUtils;
  * @author Henri Kerola
  * @author Moritz Halbritter
  * @author Onur Kagan Ozcan
+ * @author WooSeung Kim
  * @since 4.0.0
  * @see #setPort(int)
  * @see #setConfigurations(Collection)
@@ -161,25 +153,28 @@ public class JettyServletWebServerFactory extends JettyWebServerFactory
 		InetSocketAddress address = new InetSocketAddress(getAddress(), port);
 		Server server = createServer(address);
 		context.setServer(server);
-		configureWebAppContext(context, initializers);
+		TempDirs tempDirs = new TempDirs(port);
+		server.addEventListener(new CleanTempDirsListener(tempDirs));
+		configureWebAppContext(context, tempDirs, initializers);
 		server.setHandler(addHandlerWrappers(context));
 		logger.info("Server initialized with port: " + port);
-		if (this.getMaxConnections() > -1) {
-			server.addBean(new NetworkConnectionLimit(this.getMaxConnections(), server.getConnectors()));
-		}
 		if (Ssl.isEnabled(getSsl())) {
 			customizeSsl(server, address);
+		}
+		if (this.getMaxConnections() > -1) {
+			server.addBean(new NetworkConnectionLimit(this.getMaxConnections(), server.getConnectors()));
 		}
 		for (JettyServerCustomizer customizer : getServerCustomizers()) {
 			customizer.customize(server);
 		}
-		if (this.isUseForwardHeaders()) {
-			new ForwardHeadersCustomizer().customize(server);
+		ForwardedRequestHeaders forwardedHeaders = getForwardedRequestHeaders();
+		if (forwardedHeaders != null) {
+			new ForwardHeadersCustomizer(forwardedHeaders).customize(server);
 		}
 		if (getShutdown() == Shutdown.GRACEFUL) {
-			StatisticsHandler statisticsHandler = new StatisticsHandler();
-			statisticsHandler.setHandler(server.getHandler());
-			server.setHandler(statisticsHandler);
+			GracefulHandler gracefulHandler = new GracefulHandler();
+			gracefulHandler.setHandler(server.getHandler());
+			server.setHandler(gracefulHandler);
 		}
 		return getJettyWebServer(server);
 	}
@@ -214,8 +209,23 @@ public class JettyServletWebServerFactory extends JettyWebServerFactory
 	 * Configure the given Jetty {@link WebAppContext} for use.
 	 * @param context the context to configure
 	 * @param initializers the set of initializers to apply
+	 * @deprecated since 4.1.0 for removal in 4.3.0 in favor of
+	 * {@link #configureWebAppContext(WebAppContext, TempDirs, ServletContextInitializer...)}
 	 */
+	@Deprecated(forRemoval = true, since = "4.1.0")
 	protected final void configureWebAppContext(WebAppContext context, ServletContextInitializer... initializers) {
+		configureWebAppContext(context, new TempDirs(getPort()), initializers);
+	}
+
+	/**
+	 * Configure the given Jetty {@link WebAppContext} for use.
+	 * @param context the context to configure
+	 * @param tempDirs to manage temporary directories
+	 * @param initializers the set of initializers to apply
+	 * @since 4.1.0
+	 */
+	protected final void configureWebAppContext(WebAppContext context, TempDirs tempDirs,
+			ServletContextInitializer... initializers) {
 		Assert.notNull(context, "'context' must not be null");
 		context.clearAliasChecks();
 		if (this.resourceLoader != null) {
@@ -224,7 +234,7 @@ public class JettyServletWebServerFactory extends JettyWebServerFactory
 		String contextPath = getSettings().getContextPath().toString();
 		context.setContextPath(StringUtils.hasLength(contextPath) ? contextPath : "/");
 		context.setDisplayName(getSettings().getDisplayName());
-		configureDocumentRoot(context);
+		configureDocumentRoot(context, tempDirs);
 		if (getSettings().isRegisterDefaultServlet()) {
 			addDefaultServlet(context);
 		}
@@ -289,11 +299,11 @@ public class JettyServletWebServerFactory extends JettyWebServerFactory
 		}
 	}
 
-	private void configureDocumentRoot(WebAppContext handler) {
+	private void configureDocumentRoot(WebAppContext handler, TempDirs tempDirs) {
 		DocumentRoot documentRoot = new DocumentRoot(logger);
 		documentRoot.setDirectory(this.settings.getDocumentRoot());
 		File root = documentRoot.getValidDirectory();
-		File docBase = (root != null) ? root : createTempDir("jetty-docbase");
+		File docBase = (root != null) ? root : tempDirs.createTempDir("jetty-docbase").toFile();
 		try {
 			ResourceFactory resourceFactory = handler.getResourceFactory();
 			List<Resource> resources = new ArrayList<>();
@@ -612,6 +622,21 @@ public class JettyServletWebServerFactory extends JettyWebServerFactory
 				return servletCookie;
 			}
 
+		}
+
+	}
+
+	private static class CleanTempDirsListener implements LifeCycle.Listener {
+
+		private final TempDirs tempDirs;
+
+		CleanTempDirsListener(TempDirs tempDirs) {
+			this.tempDirs = tempDirs;
+		}
+
+		@Override
+		public void lifeCycleStopped(LifeCycle event) {
+			this.tempDirs.cleanup();
 		}
 
 	}

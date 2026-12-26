@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.http.client;
@@ -24,13 +13,18 @@ import java.util.function.UnaryOperator;
 
 import io.netty.channel.ChannelOption;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import reactor.netty.http.client.HttpClient;
 
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.ReactorClientHttpRequestFactory;
 import org.springframework.http.client.ReactorResourceFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.spy;
 
@@ -57,6 +51,29 @@ class ReactorClientHttpRequestFactoryBuilderTests
 		};
 		ClientHttpRequestFactoryBuilder.reactor().withHttpClientFactory(httpClientFactory).build();
 		assertThat(called).containsExactly(true);
+	}
+
+	@Test
+	void springHttpClientDefaults() {
+		ClientHttpRequestFactory factory = ClientHttpRequestFactoryBuilder.reactor().build();
+		assertThat(factory).extracting("httpClient.config.acceptGzip").isEqualTo(true);
+	}
+
+	@Test
+	void withoutHttpClientDefaults() {
+		ClientHttpRequestFactory factory = ClientHttpRequestFactoryBuilder.reactor()
+			.withoutHttpClientDefaults()
+			.build();
+		assertThat(factory).extracting("httpClient.config.acceptGzip").isEqualTo(false);
+	}
+
+	@Test
+	void withHttpClientDefaults() {
+		ClientHttpRequestFactory factory = ClientHttpRequestFactoryBuilder.reactor()
+			.withHttpClientDefaults((httpClient) -> httpClient.baseUrl("test"))
+			.build();
+		assertThat(factory).extracting("httpClient.config.acceptGzip").isEqualTo(false);
+		assertThat(factory).extracting("httpClient.config.baseUrl").isEqualTo("test");
 	}
 
 	@Test
@@ -96,6 +113,19 @@ class ReactorClientHttpRequestFactoryBuilderTests
 			.with((builder) -> builder.withHttpClientFactory(httpClientFactory))
 			.build();
 		assertThat(called).containsExactly(true);
+	}
+
+	@ParameterizedTest
+	@EnumSource(names = { "DISABLE", "ENABLE_WHEN_POSSIBLE" })
+	void doesNotThrowWhenCookieHandlingNotEnabled(HttpCookieHandling cookieHandling) {
+		assertThatNoException().isThrownBy(() -> ClientHttpRequestFactoryBuilder.reactor()
+			.build(HttpClientSettings.defaults().withCookieHandling(cookieHandling)));
+	}
+
+	@Test
+	void throwsWhenCookieHandlingEnabled() {
+		assertThatIllegalArgumentException().isThrownBy(() -> ClientHttpRequestFactoryBuilder.reactor()
+			.build(HttpClientSettings.defaults().withCookieHandling(HttpCookieHandling.ENABLE)));
 	}
 
 	@Override

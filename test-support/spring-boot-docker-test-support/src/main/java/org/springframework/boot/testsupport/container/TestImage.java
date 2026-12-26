@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.testsupport.container;
@@ -50,8 +39,11 @@ import org.springframework.util.Assert;
 
 /**
  * References to container images used for integration tests. This class also acts a
- * central location for tests to {@link #container(Class) create} a correctly configured
- * {@link Container testcontainer}.
+ * central location for {@link #container(Class) creating} a correctly configured
+ * {@link Container testcontainer}. For uniquely defined containers (one image matching
+ * one container), {@link #forContainer(Class)} creates a container based on its type. For
+ * other cases, or to be explicit, use {@link #container(Class)} on the image the test
+ * requires.
  *
  * @author Stephane Nicoll
  * @author Eddú Meléndez
@@ -62,9 +54,15 @@ import org.springframework.util.Assert;
 public enum TestImage {
 
 	/**
+	 * A container image suitable for testing ActiveMQ made by Symptoma.
+	 */
+	ACTIVE_MQ_SYMPTOMA("symptoma/activemq", "5.18.3",
+			(container) -> ((GenericContainer<?>) container).addExposedPorts(61616)),
+
+	/**
 	 * A container image suitable for testing ActiveMQ.
 	 */
-	ACTIVE_MQ("symptoma/activemq", "5.18.3", () -> SymptomaActiveMQContainer.class),
+	ACTIVE_MQ("apache/activemq", "6.2.1", () -> ActiveMQContainer.class),
 
 	/**
 	 * A container image suitable for testing ActiveMQ classic.
@@ -79,7 +77,13 @@ public enum TestImage {
 	/**
 	 * A container image suitable for testing Artemis.
 	 */
-	ARTEMIS("apache/activemq-artemis", "2.34.0", () -> ArtemisContainer.class),
+	ARTEMIS("apache/artemis", "2.53.0", () -> ArtemisContainer.class),
+
+	/**
+	 * A container image suitable for testing Artemis using the legacy
+	 * {@code apache/activemq-artemis} image.
+	 */
+	ARTEMIS_LEGACY("apache/activemq-artemis", "2.34.0", () -> ArtemisContainer.class),
 
 	/**
 	 * A container image suitable for testing Cassandra.
@@ -115,7 +119,16 @@ public enum TestImage {
 	/**
 	 * A container image suitable for testing Elasticsearch 9.
 	 */
-	ELASTICSEARCH_9("elasticsearch", "9.0.2"),
+	ELASTICSEARCH_9("elasticsearch", "9.0.2", () -> ElasticsearchContainer.class, (container) -> {
+		ElasticsearchContainer elasticsearchContainer = (ElasticsearchContainer) container;
+		elasticsearchContainer.addEnv("ES_JAVA_OPTS", "-Xms32m -Xmx512m");
+		elasticsearchContainer.addEnv("xpack.security.enabled", "false");
+	}),
+
+	/**
+	 * A container image from Elastic Registry suitable for testing Elasticsearch 9.
+	 */
+	ELASTICSEARCH_ELASTIC_REGISTRY_9("docker.elastic.co/elasticsearch/elasticsearch", "9.0.2"),
 
 	/**
 	 * A container image suitable for testing Grafana OTel LGTM.
@@ -161,17 +174,6 @@ public enum TestImage {
 				.withStartupTimeout(Duration.ofMinutes(5))),
 
 	/**
-	 * A container image suitable for testing MongoDB using the deprecated
-	 * {@link org.testcontainers.containers.MongoDBContainer}.
-	 * @deprecated since 4.0.0 for removal in 4.2.0 in favor of {@link #MONGODB}
-	 */
-	@SuppressWarnings("deprecation")
-	@Deprecated(since = "3.4.0", forRemoval = true)
-	MONGODB_DEPRECATED("mongo", "5.0.17", () -> org.testcontainers.containers.MongoDBContainer.class,
-			(container) -> ((org.testcontainers.containers.MongoDBContainer) container).withStartupAttempts(5)
-				.withStartupTimeout(Duration.ofMinutes(5))),
-
-	/**
 	 * A container image suitable for testing MongoDB Atlas.
 	 */
 	MONGODB_ATLAS("mongodb/mongodb-atlas-local", "8.0.4", () -> MongoDBAtlasLocalContainer.class,
@@ -191,17 +193,6 @@ public enum TestImage {
 				.withStartupTimeout(Duration.ofMinutes(10))),
 
 	/**
-	 * A container image suitable for testing Neo4j using the deprecated
-	 * {@link org.testcontainers.containers.Neo4jContainer}.
-	 * @deprecated since 4.0.0 for removal in 4.2.0 in favor of {@link #NEO4J}
-	 */
-	@SuppressWarnings({ "deprecation", "rawtypes" })
-	@Deprecated(since = "3.4.0", forRemoval = true)
-	NEO4J_DEPRECATED("neo4j", "5.26.11", () -> org.testcontainers.containers.Neo4jContainer.class,
-			(container) -> ((org.testcontainers.containers.Neo4jContainer) container).withStartupAttempts(5)
-				.withStartupTimeout(Duration.ofMinutes(10))),
-
-	/**
 	 * A container image suitable for testing Oracle Free.
 	 */
 	ORACLE_FREE("gvenzl/oracle-free", "23.6-slim", () -> org.testcontainers.oracle.OracleContainer.class,
@@ -209,7 +200,7 @@ public enum TestImage {
 				.withStartupTimeout(Duration.ofMinutes(2))),
 
 	/**
-	 * A container image suitable for testing Oracle XA.
+	 * A container image suitable for testing Oracle XE.
 	 */
 	ORACLE_XE("gvenzl/oracle-xe", "18.4.0-slim", () -> org.testcontainers.containers.OracleContainer.class,
 			(container) -> ((org.testcontainers.containers.OracleContainer) container)
@@ -229,37 +220,17 @@ public enum TestImage {
 	/**
 	 * A container image suitable for testing Pulsar.
 	 */
-	PULSAR("apachepulsar/pulsar", "3.3.3", () -> PulsarContainer.class,
+	PULSAR("apachepulsar/pulsar", "4.2.0", () -> PulsarContainer.class,
 			(container) -> ((PulsarContainer) container).withStartupAttempts(2)
-				.withStartupTimeout(Duration.ofMinutes(3))),
+				.withStartupTimeout(Duration.ofMinutes(3))
+				.withEnv("PULSAR_PREFIX_advertisedAddress", "localhost")),
 
 	/**
-	 * A container image suitable for testing Pulsar using the deprecated
-	 * {@link org.testcontainers.containers.PulsarContainer}.
-	 * @deprecated since 4.0.0 for removal in 4.2.0 in favor of {@link #PULSAR}
+	 * A container image suitable for testing RabbitMQ with support for both AMQP 0.9 and
+	 * 1.0. Queues can be declared using {@code rabbitmqadmin}.
 	 */
-	@SuppressWarnings("deprecation")
-	@Deprecated(since = "3.4.0", forRemoval = true)
-	PULSAR_DEPRECATED("apachepulsar/pulsar", "3.3.3", () -> org.testcontainers.containers.PulsarContainer.class,
-			(container) -> ((org.testcontainers.containers.PulsarContainer) container).withStartupAttempts(2)
-				.withStartupTimeout(Duration.ofMinutes(3))),
-
-	/**
-	 * A container image suitable for testing RabbitMQ.
-	 */
-	RABBITMQ("rabbitmq", "3.11-alpine", () -> RabbitMQContainer.class,
+	RABBITMQ("rabbitmq", "4.2-management", () -> RabbitMQContainer.class,
 			(container) -> ((RabbitMQContainer) container).withStartupTimeout(Duration.ofMinutes(4))),
-
-	/**
-	 * A container image suitable for testing RabbitMQ using the deprecated
-	 * {@link org.testcontainers.containers.RabbitMQContainer}.
-	 * @deprecated since 4.0.0 for removal in 4.2.0 in favor of {@link #RABBITMQ}
-	 */
-	@SuppressWarnings("deprecation")
-	@Deprecated(since = "3.4.0", forRemoval = true)
-	RABBITMQ_DEPRECATED("rabbitmq", "3.11-alpine", () -> org.testcontainers.containers.RabbitMQContainer.class,
-			(container) -> ((org.testcontainers.containers.RabbitMQContainer) container)
-				.withStartupTimeout(Duration.ofMinutes(4))),
 
 	/**
 	 * A container image suitable for testing Redis.
@@ -345,20 +316,45 @@ public enum TestImage {
 		}
 	}
 
-	private boolean matchesContainerClass(Class<?> containerClass) {
-		return this.containerClass != null && this.containerClass.isAssignableFrom(containerClass);
+	/**
+	 * Create a container with the default container type.
+	 * @param <C> the type of container this instance produces
+	 * @return a container with default settings
+	 */
+	public <C extends Container<?>> C container() {
+		return container((Consumer<C>) null);
 	}
 
 	/**
-	 * Create a {@link GenericContainer} for the given {@link TestImage}.
-	 * @return a generic container for the test image
+	 * Create a container with the default container type, and customize it before it is
+	 * started.
+	 * @param setup a consumer of the container
+	 * @param <C> the type of container this instance produces
+	 * @return a container with default settings, further customized by the given
+	 * consumer.
 	 */
-	public GenericContainer<?> genericContainer() {
-		return createContainer(GenericContainer.class);
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	public <C extends Container<?>> C container(Consumer<C> setup) {
+		if (this.containerClass != null) {
+			return createContainer((Class<C>) this.containerClass, setup);
+		}
+		else {
+			return (C) createContainer(GenericContainer.class, (Consumer) setup);
+		}
+	}
+
+	/**
+	 * Create a container for the given {@code containerClass}.
+	 * @param containerClass the container type
+	 * @param <C> the requested type of container
+	 * @return a container with default settings
+	 */
+	public <C extends Container<?>> C container(Class<? extends C> containerClass) {
+		return createContainer(containerClass, null);
 	}
 
 	@SuppressWarnings({ "rawtypes", "unchecked" })
-	private <C extends Container<?>> C createContainer(Class<C> containerClass) {
+	private <C extends Container<?>> C createContainer(Class<C> containerClass, Consumer<C> userSetup) {
 		DockerImageName dockerImageName = DockerImageName.parse(toString());
 		try {
 			Constructor<C> constructor = containerClass.getDeclaredConstructor(DockerImageName.class);
@@ -366,6 +362,9 @@ public enum TestImage {
 			C container = constructor.newInstance(dockerImageName);
 			if (this.containerSetup != null) {
 				((Consumer) this.containerSetup).accept(container);
+			}
+			if (userSetup != null) {
+				userSetup.accept(container);
 			}
 			return container;
 		}
@@ -385,13 +384,14 @@ public enum TestImage {
 
 	/**
 	 * Factory method to create and configure a {@link Container} using a deduced
-	 * {@link TestImage}.
+	 * {@link TestImage}. At most one {@link TestImage} should match with the given
+	 * {@code containerClass}.
 	 * @param <C> the container type
 	 * @param containerClass the container type
 	 * @return a container instance
 	 */
-	public static <C extends Container<?>> C container(Class<C> containerClass) {
-		return forContainerClass(containerClass).createContainer(containerClass);
+	public static <C extends Container<?>> C forContainer(Class<C> containerClass) {
+		return forContainerClass(containerClass).createContainer(containerClass, null);
 	}
 
 	private static TestImage forContainerClass(Class<?> containerClass) {
@@ -401,6 +401,10 @@ public enum TestImage {
 		Assert.state(!images.isEmpty(), () -> "Unknown container class " + containerClass);
 		Assert.state(images.size() == 1, () -> "Multiple test images match container class " + containerClass);
 		return images.get(0);
+	}
+
+	private boolean matchesContainerClass(Class<?> containerClass) {
+		return this.containerClass != null && this.containerClass.isAssignableFrom(containerClass);
 	}
 
 }

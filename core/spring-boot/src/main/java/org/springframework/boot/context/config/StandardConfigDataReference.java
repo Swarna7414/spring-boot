@@ -1,20 +1,11 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.context.config;
+
+import java.nio.charset.Charset;
 
 import org.jspecify.annotations.Nullable;
 
@@ -26,6 +17,7 @@ import org.springframework.util.StringUtils;
  * be resolved to one or more {@link StandardConfigDataResource resources}.
  *
  * @author Phillip Webb
+ * @author Moritz Halbritter
  */
 class StandardConfigDataReference {
 
@@ -39,6 +31,8 @@ class StandardConfigDataReference {
 
 	private final PropertySourceLoader propertySourceLoader;
 
+	private final @Nullable Charset encoding;
+
 	/**
 	 * Create a new {@link StandardConfigDataReference} instance.
 	 * @param configDataLocation the original location passed to the resolver
@@ -49,15 +43,18 @@ class StandardConfigDataReference {
 	 * @param extension the file extension for the resource
 	 * @param propertySourceLoader the property source loader that should be used for this
 	 * reference
+	 * @param encoding the encoding of the resource
 	 */
 	StandardConfigDataReference(ConfigDataLocation configDataLocation, @Nullable String directory, String root,
-			@Nullable String profile, @Nullable String extension, PropertySourceLoader propertySourceLoader) {
+			@Nullable String profile, @Nullable String extension, PropertySourceLoader propertySourceLoader,
+			@Nullable Charset encoding) {
 		this.configDataLocation = configDataLocation;
 		String profileSuffix = (StringUtils.hasText(profile)) ? "-" + profile : "";
 		this.resourceLocation = root + profileSuffix + ((extension != null) ? "." + extension : "");
 		this.directory = directory;
 		this.profile = profile;
 		this.propertySourceLoader = propertySourceLoader;
+		this.encoding = encoding;
 	}
 
 	ConfigDataLocation getConfigDataLocation() {
@@ -78,6 +75,10 @@ class StandardConfigDataReference {
 
 	@Nullable String getProfile() {
 		return this.profile;
+	}
+
+	@Nullable Charset getEncoding() {
+		return this.encoding;
 	}
 
 	boolean isSkippable() {

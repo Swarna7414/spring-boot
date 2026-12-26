@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.env;
@@ -20,12 +9,15 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.LineNumberReader;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.boot.origin.Origin;
 import org.springframework.boot.origin.OriginTrackedValue;
@@ -43,6 +35,7 @@ import org.springframework.util.Assert;
  * @author Phillip Webb
  * @author Thiago Hirata
  * @author Guirong Hu
+ * @author Moritz Halbritter
  */
 class OriginTrackedPropertiesLoader {
 
@@ -59,25 +52,27 @@ class OriginTrackedPropertiesLoader {
 
 	/**
 	 * Load {@code .properties} data and return a list of documents.
+	 * @param encoding the resource encoding. Uses ISO-8859-1 if {@code null}
 	 * @return the loaded properties
 	 * @throws IOException on read error
 	 */
-	List<Document> load() throws IOException {
-		return load(true);
+	List<Document> load(@Nullable Charset encoding) throws IOException {
+		return load(encoding, true);
 	}
 
 	/**
 	 * Load {@code .properties} data and return a map of {@code String} ->
 	 * {@link OriginTrackedValue}.
+	 * @param encoding the resource encoding. Uses ISO-8859-1 if {@code null}
 	 * @param expandLists if list {@code name[]=a,b,c} shortcuts should be expanded
 	 * @return the loaded properties
 	 * @throws IOException on read error
 	 */
-	List<Document> load(boolean expandLists) throws IOException {
+	List<Document> load(@Nullable Charset encoding, boolean expandLists) throws IOException {
 		List<Document> documents = new ArrayList<>();
 		Document document = new Document();
 		StringBuilder buffer = new StringBuilder();
-		try (CharacterReader reader = new CharacterReader(this.resource)) {
+		try (CharacterReader reader = new CharacterReader(this.resource, encoding)) {
 			while (reader.read()) {
 				if (reader.isCommentPrefixCharacter()) {
 					char commentPrefixCharacter = reader.getCharacter();
@@ -110,7 +105,7 @@ class OriginTrackedPropertiesLoader {
 
 	private void loadKeyAndValue(boolean expandLists, Document document, CharacterReader reader, StringBuilder buffer)
 			throws IOException {
-		String key = loadKey(buffer, reader).trim();
+		String key = loadKey(buffer, reader);
 		if (expandLists && key.endsWith("[]")) {
 			key = key.substring(0, key.length() - 2);
 			int index = 0;
@@ -131,17 +126,14 @@ class OriginTrackedPropertiesLoader {
 
 	private String loadKey(StringBuilder buffer, CharacterReader reader) throws IOException {
 		buffer.setLength(0);
-		boolean previousWhitespace = false;
-		while (!reader.isEndOfLine()) {
-			if (reader.isPropertyDelimiter()) {
-				reader.read();
-				return buffer.toString();
-			}
-			if (!reader.isWhiteSpace() && previousWhitespace) {
-				return buffer.toString();
-			}
-			previousWhitespace = reader.isWhiteSpace();
+		while (!reader.isEndOfLine() && !reader.isWhiteSpace() && !reader.isPropertyDelimiter()) {
 			buffer.append(reader.getCharacter());
+			reader.read();
+		}
+		while (reader.isWhiteSpace()) {
+			reader.read();
+		}
+		if (reader.isPropertyDelimiter()) {
 			reader.read();
 		}
 		return buffer.toString();
@@ -171,14 +163,16 @@ class OriginTrackedPropertiesLoader {
 		result = result && readAndExpect(reader, reader::isHyphenCharacter);
 		result = result && readAndExpect(reader, reader::isHyphenCharacter);
 		if (!reader.isEndOfLine()) {
-			reader.read();
-			reader.skipWhitespace();
+			reader.read(false);
+			while (reader.isWhiteSpace()) {
+				reader.read(false);
+			}
 		}
 		return result && reader.isEndOfLine();
 	}
 
 	private boolean readAndExpect(CharacterReader reader, BooleanSupplier check) throws IOException {
-		reader.read();
+		reader.read(false);
 		return check.getAsBoolean();
 	}
 
@@ -200,9 +194,9 @@ class OriginTrackedPropertiesLoader {
 
 		private int lastLineCommentPrefixCharacter;
 
-		CharacterReader(Resource resource) throws IOException {
-			this.reader = new LineNumberReader(
-					new InputStreamReader(resource.getInputStream(), StandardCharsets.ISO_8859_1));
+		CharacterReader(Resource resource, @Nullable Charset encoding) throws IOException {
+			this.reader = new LineNumberReader(new InputStreamReader(resource.getInputStream(),
+					(encoding != null) ? encoding : StandardCharsets.ISO_8859_1));
 		}
 
 		@Override
@@ -211,13 +205,17 @@ class OriginTrackedPropertiesLoader {
 		}
 
 		boolean read() throws IOException {
+			return read(true);
+		}
+
+		boolean read(boolean readEscaped) throws IOException {
 			this.escaped = false;
 			this.character = this.reader.read();
 			this.columnNumber++;
 			if (this.columnNumber == 0) {
 				skipWhitespace();
 			}
-			if (this.character == '\\') {
+			if (readEscaped && this.character == '\\') {
 				this.escaped = true;
 				readEscaped();
 			}
@@ -312,7 +310,7 @@ class OriginTrackedPropertiesLoader {
 		}
 
 		boolean isCommentPrefixCharacter() {
-			return this.character == '#' || this.character == '!';
+			return !this.escaped && (this.character == '#' || this.character == '!');
 		}
 
 		boolean isHyphenCharacter() {

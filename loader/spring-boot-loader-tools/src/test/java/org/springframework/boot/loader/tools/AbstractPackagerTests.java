@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.loader.tools;
@@ -89,7 +78,6 @@ abstract class AbstractPackagerTests<P extends Packager> {
 	}
 
 	@TempDir
-	@SuppressWarnings("NullAway.Init")
 	File tempDir;
 
 	protected TestJarFile testJarFile;
@@ -397,6 +385,8 @@ abstract class AbstractPackagerTests<P extends Packager> {
 		assertThat(actualManifest).isNotNull();
 		assertThat(actualManifest.getMainAttributes()).containsEntry(new Attributes.Name("Spring-Boot-Lib"),
 				"BOOT-INF/lib/");
+		assertThat(actualManifest.getMainAttributes())
+			.doesNotContainKey(new Attributes.Name("Spring-Boot-Lib-Provided"));
 		assertThat(actualManifest.getMainAttributes()).containsEntry(new Attributes.Name("Spring-Boot-Classes"),
 				"BOOT-INF/classes/");
 	}
@@ -410,6 +400,8 @@ abstract class AbstractPackagerTests<P extends Packager> {
 		assertThat(actualManifest).isNotNull();
 		assertThat(actualManifest.getMainAttributes()).containsEntry(new Attributes.Name("Spring-Boot-Lib"),
 				"WEB-INF/lib/");
+		assertThat(actualManifest.getMainAttributes()).containsEntry(new Attributes.Name("Spring-Boot-Lib-Provided"),
+				"WEB-INF/lib-provided/");
 		assertThat(actualManifest.getMainAttributes()).containsEntry(new Attributes.Name("Spring-Boot-Classes"),
 				"WEB-INF/classes/");
 	}
@@ -485,6 +477,32 @@ abstract class AbstractPackagerTests<P extends Packager> {
 		P packager = createPackager();
 		execute(packager, NO_LIBRARIES);
 		assertThat(getPackagedEntry("META-INF/INDEX.LIST")).isNull();
+	}
+
+	@Test
+	void additionalConfigurationMetadataIsRemovedFromRepackagedJar() throws Exception {
+		this.testJarFile.addClass("A.class", ClassWithMainMethod.class);
+		this.testJarFile.addFile("META-INF/additional-spring-configuration-metadata.json",
+				new ByteArrayInputStream(new byte[0]));
+		this.testJarFile.addFile("META-INF/spring-configuration-metadata.json", new ByteArrayInputStream(new byte[0]));
+		P packager = createPackager();
+		execute(packager, NO_LIBRARIES);
+		assertThat(getPackagedEntry("META-INF/additional-spring-configuration-metadata.json")).isNull();
+		assertThat(getPackagedEntry("META-INF/spring-configuration-metadata.json")).isNotNull();
+	}
+
+	@Test
+	void additionalConfigurationMetadataIsRemovedFromRepackagedWar() throws Exception {
+		this.testJarFile.addClass("WEB-INF/classes/com/example/Application.class", ClassWithMainMethod.class);
+		this.testJarFile.addFile("WEB-INF/classes/META-INF/additional-spring-configuration-metadata.json",
+				new ByteArrayInputStream(new byte[0]));
+		this.testJarFile.addFile("WEB-INF/classes/META-INF/spring-configuration-metadata.json",
+				new ByteArrayInputStream(new byte[0]));
+		P packager = createPackager(this.testJarFile.getFile("war"));
+		packager.setLayout(new Layouts.War());
+		execute(packager, NO_LIBRARIES);
+		assertThat(getPackagedEntry("WEB-INF/classes/META-INF/additional-spring-configuration-metadata.json")).isNull();
+		assertThat(getPackagedEntry("WEB-INF/classes/META-INF/spring-configuration-metadata.json")).isNotNull();
 	}
 
 	@Test
@@ -688,16 +706,26 @@ abstract class AbstractPackagerTests<P extends Packager> {
 	}
 
 	@Test
-	void sbomManifestEntriesAreWritten() throws IOException {
-		this.testJarFile.addClass("com/example/Application.class", ClassWithMainMethod.class);
-		this.testJarFile.addFile("META-INF/sbom/application.cdx.json", new ByteArrayInputStream(new byte[0]));
+	void sbomManifestEntriesAreWrittenForJar() throws IOException {
+		sbomManifestEntriesAreWritten(new Layouts.Jar(), "");
+	}
+
+	@Test
+	void sbomManifestEntriesAreWrittenForWar() throws IOException {
+		sbomManifestEntriesAreWritten(new Layouts.War(), "WEB-INF/classes/");
+	}
+
+	private void sbomManifestEntriesAreWritten(Layout layout, String prefix) throws IOException {
+		this.testJarFile.addClass(prefix + "com/example/Application.class", ClassWithMainMethod.class);
+		this.testJarFile.addFile(prefix + "META-INF/sbom/application.cdx.json", new ByteArrayInputStream(new byte[0]));
 		P packager = createPackager(this.testJarFile.getFile());
+		packager.setLayout(layout);
 		execute(packager, NO_LIBRARIES);
 		Manifest manifest = getPackagedManifest();
 		assertThat(manifest).isNotNull();
 		assertThat(manifest.getMainAttributes().getValue("Sbom-Format")).isEqualTo("CycloneDX");
 		assertThat(manifest.getMainAttributes().getValue("Sbom-Location"))
-			.isEqualTo("META-INF/sbom/application.cdx.json");
+			.isEqualTo(prefix + "META-INF/sbom/application.cdx.json");
 	}
 
 	private File createLibraryJar() throws IOException {

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.autoconfigure.condition;
@@ -23,6 +12,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.Collection;
 import java.util.Date;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
@@ -31,6 +21,7 @@ import org.springframework.beans.factory.FactoryBean;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.beans.factory.support.RootBeanDefinition;
+import org.springframework.boot.autoconfigure.condition.ConditionEvaluationReport.ConditionAndOutcome;
 import org.springframework.boot.autoconfigure.condition.ConditionEvaluationReport.ConditionAndOutcomes;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -345,6 +336,25 @@ class ConditionalOnBeanTests {
 					TypeArgumentsConditionWithParameterizedContainerConfiguration.class)
 			.run((context) -> assertThat(context).satisfies(beansAndContainersNamed(GenericExampleBean.class,
 					"customGenericExampleBean", "parameterizedContainerGenericExampleBean")));
+	}
+
+	@Test
+	void whenTypeDoesNotExistItIsStillDescribedInConditionOutcomeMessage() {
+		this.contextRunner.withUserConfiguration(OnBeanForTypeThatDoesNotExist.class).run((context) -> {
+			Map<String, ConditionAndOutcomes> conditionAndOutcomesBySource = ConditionEvaluationReport
+				.get(context.getBeanFactory())
+				.getConditionAndOutcomesBySource();
+			assertThat(conditionAndOutcomesBySource).hasEntrySatisfying(OnBeanForTypeThatDoesNotExist.class.getName(),
+					(conditionAndOutcomes) -> {
+						assertThat(conditionAndOutcomes).hasSize(1)
+							.first()
+							.extracting(ConditionAndOutcome::getOutcome)
+							.satisfies((outcome) -> {
+								assertThat(outcome.isMatch()).isFalse();
+								assertThat(outcome.getMessage()).contains("com.example.DoesNotExist");
+							});
+					});
+		});
 	}
 
 	private Consumer<ConfigurableApplicationContext> beansAndContainersNamed(Class<?> type, String... names) {
@@ -830,6 +840,17 @@ class ConditionalOnBeanTests {
 	@Retention(RetentionPolicy.RUNTIME)
 	@Documented
 	@interface TestAnnotation {
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	@ConditionalOnBean(type = "com.example.DoesNotExist")
+	static class OnBeanForTypeThatDoesNotExist {
+
+		@Bean
+		String bean() {
+			return "bean";
+		}
 
 	}
 

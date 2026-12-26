@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.metrics.autoconfigure;
@@ -54,25 +43,30 @@ class MeterRegistryPostProcessor implements BeanPostProcessor, SmartInitializing
 
 	private final ObjectProvider<MeterBinder> binders;
 
+	private final ObjectProvider<MeterRegistryCloser> meterRegistryCloser;
+
 	private volatile boolean deferBinding = true;
 
 	private final Set<MeterRegistry> deferredBindings = new LinkedHashSet<>();
 
 	MeterRegistryPostProcessor(ApplicationContext applicationContext,
 			ObjectProvider<MetricsProperties> metricsProperties, ObjectProvider<MeterRegistryCustomizer<?>> customizers,
-			ObjectProvider<MeterFilter> filters, ObjectProvider<MeterBinder> binders) {
-		this(CompositeMeterRegistries.of(applicationContext), metricsProperties, customizers, filters, binders);
+			ObjectProvider<MeterFilter> filters, ObjectProvider<MeterBinder> binders,
+			ObjectProvider<MeterRegistryCloser> meterRegistryCloser) {
+		this(CompositeMeterRegistries.of(applicationContext), metricsProperties, customizers, filters, binders,
+				meterRegistryCloser);
 	}
 
 	MeterRegistryPostProcessor(CompositeMeterRegistries compositeMeterRegistries,
 			ObjectProvider<MetricsProperties> properties, ObjectProvider<MeterRegistryCustomizer<?>> customizers,
-			ObjectProvider<MeterFilter> filters, ObjectProvider<MeterBinder> binders) {
+			ObjectProvider<MeterFilter> filters, ObjectProvider<MeterBinder> binders,
+			ObjectProvider<MeterRegistryCloser> meterRegistryCloser) {
 		this.compositeMeterRegistries = compositeMeterRegistries;
 		this.properties = properties;
 		this.customizers = customizers;
 		this.filters = filters;
 		this.binders = binders;
-
+		this.meterRegistryCloser = meterRegistryCloser;
 	}
 
 	@Override
@@ -92,6 +86,7 @@ class MeterRegistryPostProcessor implements BeanPostProcessor, SmartInitializing
 	}
 
 	private void postProcessMeterRegistry(MeterRegistry meterRegistry) {
+		this.meterRegistryCloser.getObject().track(meterRegistry);
 		// Customizers must be applied before binders, as they may add custom tags or
 		// alter timer or summary configuration.
 		applyCustomizers(meterRegistry);
@@ -123,6 +118,7 @@ class MeterRegistryPostProcessor implements BeanPostProcessor, SmartInitializing
 	private void addToGlobalRegistryIfNecessary(MeterRegistry meterRegistry) {
 		if (this.properties.getObject().isUseGlobalRegistry() && !isGlobalRegistry(meterRegistry)) {
 			Metrics.addRegistry(meterRegistry);
+			this.meterRegistryCloser.getObject().trackAddedToGlobalRegistry(meterRegistry);
 		}
 	}
 

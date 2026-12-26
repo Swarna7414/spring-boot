@@ -1,35 +1,30 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.test.context.filter.annotation;
 
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.util.Collections;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.context.TypeExcludeFilter;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFiltersContextCustomizerFactoryTests.EnclosingClass.WithEnclosingClassExcludeFilters;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.core.type.classreading.MetadataReader;
 import org.springframework.core.type.classreading.MetadataReaderFactory;
-import org.springframework.core.type.classreading.SimpleMetadataReaderFactory;
 import org.springframework.test.context.ContextCustomizer;
 import org.springframework.test.context.MergedContextConfiguration;
+import org.springframework.test.context.NestedTestConfiguration;
+import org.springframework.test.context.NestedTestConfiguration.EnclosingConfiguration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -63,9 +58,16 @@ class TypeExcludeFiltersContextCustomizerFactoryTests {
 
 	@Test
 	void getContextCustomizerWhenEnclosingClassHasAnnotationShouldReturnCustomizer() {
-		ContextCustomizer customizer = this.factory.createContextCustomizer(WithEnclosingClassExcludeFilters.class,
-				Collections.emptyList());
+		ContextCustomizer customizer = this.factory
+			.createContextCustomizer(EnclosingClass.WithEnclosingClassExcludeFilters.class, Collections.emptyList());
 		assertThat(customizer).isNotNull();
+	}
+
+	@Test
+	void getContextCustomizerWhenEnclosingClassHasAnnotationButNestedConfigurationIsOverrideShouldReturnNull() {
+		ContextCustomizer customizer = this.factory
+			.createContextCustomizer(EnclosingWithOverride.InnerWithOverride.class, Collections.emptyList());
+		assertThat(customizer).isNull();
 	}
 
 	@Test
@@ -82,19 +84,54 @@ class TypeExcludeFiltersContextCustomizerFactoryTests {
 
 	@Test
 	void getContextCustomizerShouldAddExcludeFilters() throws Exception {
-		ContextCustomizer customizer = this.factory.createContextCustomizer(WithExcludeFilters.class,
+		typeExcludeFiltersFor(WithExcludeFilters.class).doesNotMatch(NoAnnotation.class)
+			.matches(SimpleExclude.class, TestClassAwareExclude.class);
+	}
+
+	@Test
+	void getContextCustomizerWhenEnclosingClassHasAnnotationShouldAddExcludeFilters() throws Exception {
+		typeExcludeFiltersFor(EnclosingClass.WithEnclosingClassExcludeFilters.class).matches(SimpleExclude.class,
+				TestClassAwareExclude.class);
+	}
+
+	@Test
+	void getContextCustomizerWhenHasDuplicateSliceExcludeFilterShouldInstantiateItOnce() {
+		ContextCustomizer customizer = this.factory.createContextCustomizer(WithDuplicateSliceExclude.class,
 				Collections.emptyList());
+		assertThat(customizer).extracting("filters", InstanceOfAssertFactories.collection(TypeExcludeFilter.class))
+			.hasSize(1);
+	}
+
+	@Test
+	void getContextCustomizerWhenEnclosingClassHasAnnotationsTypeExcludeFilters() throws Exception {
+		typeExcludeFiltersFor(WithMultipleExcludeFilterAnnotations.WithEnclosingClassExcludeFilters.class)
+			.matches(SliceExclude.class, SecondExclude.class);
+
+	}
+
+	@Test
+	void getContextCustomizerWhenSuperclassHasAnnotationShouldIncludeTypeExcludeFilters() throws Exception {
+		typeExcludeFiltersFor(WithMixedInheritance.class).matches(TestClassAwareExclude.class, SliceExclude.class,
+				SecondExclude.class, ThirdExclude.class);
+	}
+
+	@Test
+	void getContextCustomizerWhenHasNestedComposedAnnotationShouldIncludeTypeExcludeFilters() throws Exception {
+		typeExcludeFiltersFor(WithComposedAnnotation.class).matches(SliceExclude.class);
+	}
+
+	@Test
+	void getContextCustomizerWhenDeeplyNestedShouldIncludeAllEnclosingExcludeFilters() throws Exception {
+		typeExcludeFiltersFor(GrandparentEnclosing.ParentEnclosing.DeepInnerClass.class).matches(SliceExclude.class,
+				SecondExclude.class, ThirdExclude.class);
+	}
+
+	private TypeExcludeFilterAssert typeExcludeFiltersFor(Class<?> testClass) {
+		ContextCustomizer customizer = this.factory.createContextCustomizer(testClass, Collections.emptyList());
 		assertThat(customizer).isNotNull();
 		customizer.customizeContext(this.context, this.mergedContextConfiguration);
 		this.context.refresh();
-		TypeExcludeFilter filter = this.context.getBean(TypeExcludeFilter.class);
-		MetadataReaderFactory metadataReaderFactory = new SimpleMetadataReaderFactory();
-		MetadataReader metadataReader = metadataReaderFactory.getMetadataReader(NoAnnotation.class.getName());
-		assertThat(filter.match(metadataReader, metadataReaderFactory)).isFalse();
-		metadataReader = metadataReaderFactory.getMetadataReader(SimpleExclude.class.getName());
-		assertThat(filter.match(metadataReader, metadataReaderFactory)).isTrue();
-		metadataReader = metadataReaderFactory.getMetadataReader(TestClassAwareExclude.class.getName());
-		assertThat(filter.match(metadataReader, metadataReaderFactory)).isTrue();
+		return new TypeExcludeFilterAssert(this.context.getBean(TypeExcludeFilter.class));
 	}
 
 	static class NoAnnotation {
@@ -148,6 +185,142 @@ class TypeExcludeFiltersContextCustomizerFactoryTests {
 
 		TestClassAwareExclude(Class<?> testClass) {
 			assertThat(testClass).isNotNull();
+		}
+
+	}
+
+	@TestSlice
+	@TypeExcludeFilters(SecondExclude.class)
+	static class WithMultipleExcludeFilterAnnotations {
+
+		class WithEnclosingClassExcludeFilters {
+
+		}
+
+	}
+
+	@TypeExcludeFilters(TestClassAwareExclude.class)
+	static class WithMixedInheritance extends WithFirstTestSliceExclude {
+
+	}
+
+	@TestSlice
+	static class WithFirstTestSliceExclude implements WithSecondTestSliceExclude {
+
+	}
+
+	@TypeExcludeFilters(SecondExclude.class)
+	interface WithSecondTestSliceExclude extends WithThirdTestSliceExclude {
+
+	}
+
+	@TypeExcludeFilters(ThirdExclude.class)
+	interface WithThirdTestSliceExclude {
+
+	}
+
+	@ComposedFirstTestSlice
+	static class WithComposedAnnotation {
+
+	}
+
+	@TestSlice
+	@TypeExcludeFilters(SliceExclude.class)
+	static class WithDuplicateSliceExclude {
+
+	}
+
+	@Target({ ElementType.TYPE, ElementType.ANNOTATION_TYPE })
+	@Retention(RetentionPolicy.RUNTIME)
+	@TypeExcludeFilters(SliceExclude.class)
+	@interface TestSlice {
+
+	}
+
+	@Target(ElementType.TYPE)
+	@Retention(RetentionPolicy.RUNTIME)
+	@TestSlice
+	@interface ComposedFirstTestSlice {
+
+	}
+
+	@TypeExcludeFilters(SliceExclude.class)
+	static class EnclosingWithOverride {
+
+		@NestedTestConfiguration(EnclosingConfiguration.OVERRIDE)
+		class InnerWithOverride {
+
+		}
+
+	}
+
+	@TypeExcludeFilters(SliceExclude.class)
+	static class GrandparentEnclosing {
+
+		@TypeExcludeFilters(SecondExclude.class)
+		class ParentEnclosing {
+
+			@TypeExcludeFilters(ThirdExclude.class)
+			class DeepInnerClass {
+
+			}
+
+		}
+
+	}
+
+	static class SliceExclude extends TestClassAwareExclude {
+
+		SliceExclude(Class<?> testClass) {
+			super(testClass);
+		}
+
+	}
+
+	static class SecondExclude extends TestClassAwareExclude {
+
+		SecondExclude(Class<?> testClass) {
+			super(testClass);
+		}
+
+	}
+
+	static class ThirdExclude extends TestClassAwareExclude {
+
+		ThirdExclude(Class<?> testClass) {
+			super(testClass);
+		}
+
+	}
+
+	private static final class TypeExcludeFilterAssert {
+
+		private final TypeExcludeFilter filter;
+
+		private final MetadataReaderFactory metadataReaderFactory = MetadataReaderFactory
+			.create(new DefaultResourceLoader());
+
+		private TypeExcludeFilterAssert(TypeExcludeFilter filter) {
+			this.filter = filter;
+		}
+
+		TypeExcludeFilterAssert matches(Class<?>... types) throws Exception {
+			for (Class<?> type : types) {
+				assertThat(matches(type)).as("Filter should match %s", type.getName()).isTrue();
+			}
+			return this;
+		}
+
+		TypeExcludeFilterAssert doesNotMatch(Class<?>... types) throws Exception {
+			for (Class<?> type : types) {
+				assertThat(matches(type)).as("Filter should not match %s", type.getName()).isFalse();
+			}
+			return this;
+		}
+
+		private boolean matches(Class<?> type) throws Exception {
+			MetadataReader metadataReader = this.metadataReaderFactory.getMetadataReader(type.getName());
+			return this.filter.match(metadataReader, this.metadataReaderFactory);
 		}
 
 	}

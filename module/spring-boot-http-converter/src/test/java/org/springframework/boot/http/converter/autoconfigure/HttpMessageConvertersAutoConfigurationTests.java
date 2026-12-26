@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.http.converter.autoconfigure;
@@ -187,7 +176,7 @@ class HttpMessageConvertersAutoConfigurationTests {
 	@Test
 	@Deprecated(since = "4.0.0", forRemoval = true)
 	@SuppressWarnings("removal")
-	void jackson2ServerAndClientConvertersShouldBeDifferent() {
+	void jackson2ServerAndClientJsonConvertersShouldBeDifferent() {
 		this.contextRunner.withUserConfiguration(Jackson2ObjectMapperConfig.class)
 			.withInitializer(ConditionEvaluationReportLoggingListener.forLogLevel(LogLevel.INFO))
 			.run((context) -> {
@@ -197,6 +186,23 @@ class HttpMessageConvertersAutoConfigurationTests {
 						org.springframework.http.converter.json.MappingJackson2HttpMessageConverter.class);
 				HttpMessageConverter<?> clientConverter = findConverter(getClientConverters(context),
 						org.springframework.http.converter.json.MappingJackson2HttpMessageConverter.class);
+				assertThat(serverConverter).isNotEqualTo(clientConverter);
+			});
+	}
+
+	@Test
+	@Deprecated(since = "4.0.0", forRemoval = true)
+	@SuppressWarnings("removal")
+	void jackson2ServerAndClientXmlConvertersShouldBeDifferent() {
+		this.contextRunner.withUserConfiguration(Jackson2ObjectMapperConfig.class)
+			.withInitializer(ConditionEvaluationReportLoggingListener.forLogLevel(LogLevel.INFO))
+			.run((context) -> {
+				assertThat(context).hasSingleBean(
+						Jackson2HttpMessageConvertersConfiguration.Jackson2XmlMessageConvertersCustomizer.class);
+				HttpMessageConverter<?> serverConverter = findConverter(getServerConverters(context),
+						org.springframework.http.converter.xml.MappingJackson2XmlHttpMessageConverter.class);
+				HttpMessageConverter<?> clientConverter = findConverter(getClientConverters(context),
+						org.springframework.http.converter.xml.MappingJackson2XmlHttpMessageConverter.class);
 				assertThat(serverConverter).isNotEqualTo(clientConverter);
 			});
 	}
@@ -297,6 +303,47 @@ class HttpMessageConvertersAutoConfigurationTests {
 	}
 
 	@Test
+	void kotlinSerializationUsesLimitedPredicateWhenOnlyJsonbIsAvailable() {
+		allOptionsRunner()
+			.withClassLoader(new FilteredClassLoader(JsonMapper.class.getPackage().getName(),
+					ObjectMapper.class.getPackage().getName(), Gson.class.getPackage().getName()))
+			.run((context) -> {
+				assertConverterIsRegistered(context, JsonbHttpMessageConverter.class);
+				KotlinSerializationJsonHttpMessageConverter converter = findConverter(getServerConverters(context),
+						KotlinSerializationJsonHttpMessageConverter.class);
+				assertThat(converter.canWrite(Map.class, MediaType.APPLICATION_JSON)).isFalse();
+			});
+	}
+
+	@Test
+	void kotlinSerializationUsesLimitedPredicateWhenOnlyJsonbApiIsAvailable() {
+		this.contextRunner
+			.withClassLoader(new FilteredClassLoader(JsonMapper.class.getPackage().getName(),
+					ObjectMapper.class.getPackage().getName(), Gson.class.getPackage().getName()))
+			.withBean(Json.class, () -> Json.Default)
+			.run((context) -> {
+				assertConverterIsNotRegistered(context, JsonbHttpMessageConverter.class);
+				KotlinSerializationJsonHttpMessageConverter converter = findConverter(getServerConverters(context),
+						KotlinSerializationJsonHttpMessageConverter.class);
+				assertThat(converter.canWrite(Map.class, MediaType.APPLICATION_JSON)).isFalse();
+			});
+	}
+
+	@Test
+	void kotlinSerializationUsesUnrestrictedPredicateWhenNoOtherJsonConverterIsAvailable() {
+		this.contextRunner
+			.withClassLoader(new FilteredClassLoader(JsonMapper.class.getPackage().getName(),
+					ObjectMapper.class.getPackage().getName(), Gson.class.getPackage().getName(),
+					Jsonb.class.getPackage().getName()))
+			.withBean(Json.class, () -> Json.Default)
+			.run((context) -> {
+				KotlinSerializationJsonHttpMessageConverter converter = findConverter(getServerConverters(context),
+						KotlinSerializationJsonHttpMessageConverter.class);
+				assertThat(converter.canWrite(Map.class, MediaType.APPLICATION_JSON)).isTrue();
+			});
+	}
+
+	@Test
 	void stringDefaultConverter() {
 		this.contextRunner.run((context) -> assertConverterIsRegistered(context, StringHttpMessageConverter.class));
 	}
@@ -311,6 +358,12 @@ class HttpMessageConvertersAutoConfigurationTests {
 				.filteredOn((converter) -> converter instanceof StringHttpMessageConverter)
 				.hasSize(2);
 		});
+	}
+
+	@Test
+	void stringCustomConverterWithCustomizer() {
+		this.contextRunner.withUserConfiguration(CustomStringConverterConfig.class)
+			.run((context) -> assertConverterIsRegistered(context, CustomStringConverter.class));
 	}
 
 	@Test
@@ -427,6 +480,12 @@ class HttpMessageConvertersAutoConfigurationTests {
 		defaultConvertersCustomizerHasOrderZero(DefaultClientHttpMessageConvertersCustomizer.class);
 	}
 
+	@Test
+	void stringConvertersCustomizerHasOrderZero() {
+		defaultConvertersCustomizerHasOrderZero(
+				HttpMessageConvertersAutoConfiguration.StringHttpMessageConvertersCustomizer.class);
+	}
+
 	private <T> void defaultConvertersCustomizerHasOrderZero(Class<T> customizerType) {
 		new WebApplicationContextRunner()
 			.withConfiguration(AutoConfigurations.of(HttpMessageConvertersAutoConfiguration.class))
@@ -448,18 +507,14 @@ class HttpMessageConvertersAutoConfigurationTests {
 
 	private void assertConverterIsRegistered(AssertableApplicationContext context,
 			Class<? extends HttpMessageConverter<?>> converterType) {
-		assertThat(getClientConverters(context)).filteredOn((c) -> converterType.isAssignableFrom(c.getClass()))
-			.hasSize(1);
-		assertThat(getServerConverters(context)).filteredOn((c) -> converterType.isAssignableFrom(c.getClass()))
-			.hasSize(1);
+		assertThat(getClientConverters(context)).filteredOn(converterType::isInstance).hasSize(1);
+		assertThat(getServerConverters(context)).filteredOn(converterType::isInstance).hasSize(1);
 	}
 
 	private void assertConverterIsNotRegistered(AssertableApplicationContext context,
 			Class<? extends HttpMessageConverter<?>> converterType) {
-		assertThat(getClientConverters(context)).filteredOn((c) -> converterType.isAssignableFrom(c.getClass()))
-			.isEmpty();
-		assertThat(getServerConverters(context)).filteredOn((c) -> converterType.isAssignableFrom(c.getClass()))
-			.isEmpty();
+		assertThat(getClientConverters(context)).filteredOn(converterType::isInstance).isEmpty();
+		assertThat(getServerConverters(context)).filteredOn(converterType::isInstance).isEmpty();
 	}
 
 	private void assertBeanExists(AssertableApplicationContext context, Class<?> type, String beanName) {
@@ -487,7 +542,7 @@ class HttpMessageConvertersAutoConfigurationTests {
 	private <T extends HttpMessageConverter<?>> T findConverter(HttpMessageConverters converters,
 			Class<? extends HttpMessageConverter<?>> type) {
 		for (HttpMessageConverter<?> converter : converters) {
-			if (type.isAssignableFrom(converter.getClass())) {
+			if (type.isInstance(converter)) {
 				return (T) converter;
 			}
 		}
@@ -572,14 +627,19 @@ class HttpMessageConvertersAutoConfigurationTests {
 
 		@Bean
 		JacksonJsonHttpMessageConverter customJacksonMessageConverter(JsonMapper jsonMapperMapper) {
-			JacksonJsonHttpMessageConverter converter = new JacksonJsonHttpMessageConverter(jsonMapperMapper);
-			return converter;
+			return new JacksonJsonHttpMessageConverter(jsonMapperMapper);
 		}
 
 	}
 
 	@Configuration(proxyBeanMethods = false)
+	@SuppressWarnings("removal")
 	static class Jackson2ObjectMapperConfig {
+
+		@Bean
+		org.springframework.http.converter.json.Jackson2ObjectMapperBuilder objectMapperBuilder() {
+			return new org.springframework.http.converter.json.Jackson2ObjectMapperBuilder();
+		}
 
 		@Bean
 		ObjectMapper objectMapper() {
@@ -665,6 +725,21 @@ class HttpMessageConvertersAutoConfigurationTests {
 	}
 
 	@Configuration(proxyBeanMethods = false)
+	static class CustomStringConverterConfig {
+
+		@Bean
+		ServerHttpMessageConvertersCustomizer stringServerCustomizer() {
+			return (configurer) -> configurer.withStringConverter(new CustomStringConverter());
+		}
+
+		@Bean
+		ClientHttpMessageConvertersCustomizer stringClientCustomizer() {
+			return (configurer) -> configurer.withStringConverter(new CustomStringConverter());
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
 	static class TypeConstrainedConverterConfiguration {
 
 		@Bean
@@ -697,6 +772,10 @@ class HttpMessageConvertersAutoConfigurationTests {
 				throws IOException, HttpMessageNotWritableException {
 
 		}
+
+	}
+
+	static class CustomStringConverter extends StringHttpMessageConverter {
 
 	}
 

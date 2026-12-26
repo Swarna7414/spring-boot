@@ -1,0 +1,19 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.boot.docs.data.nosql.redis.receiving
+
+import org.springframework.data.redis.annotation.RedisListener
+import org.springframework.stereotype.Component
+
+@Component
+class MyBean {
+
+	@RedisListener("someChannel")
+	fun processMessage(content: String) {
+		// ...
+	}
+
+}

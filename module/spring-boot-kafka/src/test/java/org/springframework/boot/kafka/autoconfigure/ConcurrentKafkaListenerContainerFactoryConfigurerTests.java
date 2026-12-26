@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.kafka.autoconfigure;
@@ -25,7 +14,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.KafkaAdmin;
+import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.MessageListenerContainer;
+import org.springframework.kafka.support.micrometer.KafkaListenerObservation.DefaultKafkaListenerObservationConvention;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.then;
@@ -55,7 +47,15 @@ class ConcurrentKafkaListenerContainerFactoryConfigurerTests {
 		this.configurer.setKafkaProperties(this.properties);
 		this.factory = spy(new ConcurrentKafkaListenerContainerFactory<>());
 		this.consumerFactory = mock(ConsumerFactory.class);
+	}
 
+	@Test
+	void shouldApplyKafkaAdmin() {
+		KafkaAdmin kafkaAdmin = mock();
+		this.configurer.setKafkaAdmin(kafkaAdmin);
+		this.configurer.configure(this.factory, this.consumerFactory);
+		ConcurrentMessageListenerContainer<Object, Object> container = this.factory.createContainer("test");
+		assertThat(container.getKafkaAdmin()).isSameAs(kafkaAdmin);
 	}
 
 	@Test
@@ -87,6 +87,14 @@ class ConcurrentKafkaListenerContainerFactoryConfigurerTests {
 		this.configurer.configure(this.factory, this.consumerFactory);
 		assertThat(this.factory.getContainerProperties().getAuthExceptionRetryInterval())
 			.isEqualTo(Duration.ofSeconds(10));
+	}
+
+	@Test
+	void shouldApplyObservationConvention() {
+		DefaultKafkaListenerObservationConvention convention = new DefaultKafkaListenerObservationConvention();
+		this.configurer.setObservationConvention(convention);
+		this.configurer.configure(this.factory, this.consumerFactory);
+		assertThat(this.factory.getContainerProperties().getObservationConvention()).isSameAs(convention);
 	}
 
 }

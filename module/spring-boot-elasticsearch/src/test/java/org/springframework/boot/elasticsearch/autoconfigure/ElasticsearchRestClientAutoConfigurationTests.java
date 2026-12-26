@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.elasticsearch.autoconfigure;
@@ -32,6 +21,8 @@ import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.async.HttpAsyncClientBuilder;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.ssl.DefaultHostnameVerifier;
+import org.apache.hc.client5.http.ssl.NoopHostnameVerifier;
 import org.apache.hc.core5.function.Resolver;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpHost;
@@ -64,6 +55,7 @@ import static org.mockito.Mockito.mock;
  * @author Moritz Halbritter
  * @author Phillip Webb
  * @author Laura Trotta
+ * @author WooSeung Kim
  */
 class ElasticsearchRestClientAutoConfigurationTests {
 
@@ -97,34 +89,44 @@ class ElasticsearchRestClientAutoConfigurationTests {
 
 	@Test
 	void configureWithNoTimeoutsApplyDefaults() {
-		this.contextRunner.run((context) -> {
-			assertThat(context).hasSingleBean(Rest5Client.class);
-			Rest5Client restClient = context.getBean(Rest5Client.class);
-			assertTimeouts(restClient, Duration.ofMillis(Rest5ClientBuilder.DEFAULT_CONNECT_TIMEOUT_MILLIS),
-					Duration.ofMillis(Rest5ClientBuilder.DEFAULT_SOCKET_TIMEOUT_MILLIS));
-		});
+		this.contextRunner.run((context) -> assertThat(context).getBean(Rest5Client.class)
+			.satisfies((restClient) -> assertTimeouts(restClient,
+					Duration.ofMillis(Rest5ClientBuilder.DEFAULT_CONNECT_TIMEOUT_MILLIS),
+					Duration.ofMillis(Rest5ClientBuilder.DEFAULT_SOCKET_TIMEOUT_MILLIS))));
 	}
 
 	@Test
 	void configureWithCustomTimeouts() {
 		this.contextRunner
 			.withPropertyValues("spring.elasticsearch.connection-timeout=15s", "spring.elasticsearch.socket-timeout=1m")
-			.run((context) -> {
-				assertThat(context).hasSingleBean(Rest5Client.class);
-				Rest5Client restClient = context.getBean(Rest5Client.class);
-				assertTimeouts(restClient, Duration.ofSeconds(15), Duration.ofMinutes(1));
-			});
+			.run((context) -> assertThat(context).getBean(Rest5Client.class)
+				.satisfies((restClient) -> assertTimeouts(restClient, Duration.ofSeconds(15), Duration.ofMinutes(1))));
 	}
 
 	@SuppressWarnings("unchecked")
 	private static void assertTimeouts(Rest5Client restClient, Duration connectTimeout, Duration socketTimeout) {
-		assertThat(restClient).extracting("client.manager.connectionConfigResolver")
-			.asInstanceOf(InstanceOfAssertFactories.type(Resolver.class))
+		assertThat(restClient)
+			.extracting("client.manager.connectionConfigResolver", InstanceOfAssertFactories.type(Resolver.class))
 			.extracting((resolver) -> ((Resolver<HttpRoute, ConnectionConfig>) resolver).resolve(null))
 			.satisfies((connectionConfig) -> {
 				assertThat(connectionConfig.getSocketTimeout()).isEqualTo(Timeout.of(socketTimeout));
 				assertThat(connectionConfig.getConnectTimeout()).isEqualTo(Timeout.of(connectTimeout));
 			});
+	}
+
+	@Test
+	void configureWithNoResponseTimeoutUsesClientDefault() {
+		this.contextRunner.run((context) -> assertThat(context).getBean(Rest5Client.class)
+			.extracting("client.defaultConfig.responseTimeout")
+			.isEqualTo(Timeout.ofMilliseconds(Rest5ClientBuilder.DEFAULT_RESPONSE_TIMEOUT_MILLIS)));
+	}
+
+	@Test
+	void configureWithCustomResponseTimeout() {
+		this.contextRunner.withPropertyValues("spring.elasticsearch.response-timeout=45s")
+			.run((context) -> assertThat(context).getBean(Rest5Client.class)
+				.extracting("client.defaultConfig.responseTimeout")
+				.isEqualTo(Timeout.ofSeconds(45)));
 	}
 
 	@Test
@@ -172,6 +174,22 @@ class ElasticsearchRestClientAutoConfigurationTests {
 	}
 
 	@Test
+	void configureUriWithUsernameAndPasswordContainingColons() {
+		this.contextRunner.withPropertyValues("spring.elasticsearch.uris=http://user:pass:with:colons@localhost:9200")
+			.run((context) -> {
+				Rest5Client client = context.getBean(Rest5Client.class);
+				assertThat(client)
+					.extracting("client.credentialsProvider", InstanceOfAssertFactories.type(CredentialsProvider.class))
+					.satisfies((credentialsProvider) -> {
+						UsernamePasswordCredentials credentials = (UsernamePasswordCredentials) credentialsProvider
+							.getCredentials(new AuthScope("localhost", 9200), null);
+						assertThat(credentials.getUserPrincipal().getName()).isEqualTo("user");
+						assertThat(credentials.getUserPassword()).containsExactly("pass:with:colons".toCharArray());
+					});
+			});
+	}
+
+	@Test
 	void configureUriWithUsernameAndPasswordWhenUsernameAndPasswordPropertiesSet() {
 		this.contextRunner
 			.withPropertyValues("spring.elasticsearch.uris=http://user:password@localhost:9200,localhost:9201",
@@ -201,8 +219,8 @@ class ElasticsearchRestClientAutoConfigurationTests {
 			Rest5Client client = context.getBean(Rest5Client.class);
 			assertThat(client).extracting("defaultHeaders", InstanceOfAssertFactories.list(Header.class))
 				.satisfiesOnlyOnce((header) -> {
-					assertThat(header.getName().equals("Authorization"));
-					assertThat(header.getValue().equals("ApiKey some-api-key"));
+					assertThat(header.getName()).isEqualTo("Authorization");
+					assertThat(header.getValue()).isEqualTo("ApiKey some-api-key");
 				});
 		});
 	}
@@ -216,8 +234,8 @@ class ElasticsearchRestClientAutoConfigurationTests {
 				Rest5Client client = context.getBean(Rest5Client.class);
 				assertThat(client).extracting("defaultHeaders", InstanceOfAssertFactories.list(Header.class))
 					.satisfiesOnlyOnce((header) -> {
-						assertThat(header.getName().equals("Authorization"));
-						assertThat(header.getValue().equals("ApiKey some-api-key"));
+						assertThat(header.getName()).isEqualTo("Authorization");
+						assertThat(header.getValue()).isEqualTo("ApiKey some-api-key");
 					});
 				assertThat(client)
 					.extracting("client.credentialsProvider", InstanceOfAssertFactories.type(CredentialsProvider.class))
@@ -243,17 +261,17 @@ class ElasticsearchRestClientAutoConfigurationTests {
 		Rest5Client client = Rest5Client.builder(new HttpHost("http", "localhost", 9201)).build();
 		assertThat(client.getHttpClient()).extracting("ioReactor.workers")
 			.asInstanceOf(InstanceOfAssertFactories.ARRAY)
-			.satisfies((workers) -> assertThat(workers[0]).extracting("reactorConfig.soKeepAlive").isEqualTo(false));
+			.satisfies((workers) -> assertThat(workers[0]).extracting("reactorConfig.soKeepAlive").isEqualTo(true));
 	}
 
 	@Test
 	void configureWithCustomSocketKeepAlive() {
-		this.contextRunner.withPropertyValues("spring.elasticsearch.socket-keep-alive=true")
+		this.contextRunner.withPropertyValues("spring.elasticsearch.socket-keep-alive=false")
 			.run((context) -> assertThat(context.getBean(Rest5Client.class).getHttpClient())
 				.extracting("ioReactor.workers")
 				.asInstanceOf(InstanceOfAssertFactories.ARRAY)
 				.satisfies(
-						(workers) -> assertThat(workers[0]).extracting("reactorConfig.soKeepAlive").isEqualTo(true)));
+						(workers) -> assertThat(workers[0]).extracting("reactorConfig.soKeepAlive").isEqualTo(false)));
 	}
 
 	@Test
@@ -355,6 +373,31 @@ class ElasticsearchRestClientAutoConfigurationTests {
 				.satisfies((tlsStrategy) -> {
 					assertThat(tlsStrategy).extracting("supportedProtocols").isEqualTo(new String[] { "TLSv1.3" });
 					assertThat(tlsStrategy).extracting("supportedCipherSuites").isEqualTo(new String[] { "DESede" });
+					assertThat(tlsStrategy).extracting("hostnameVerifier").isInstanceOf(DefaultHostnameVerifier.class);
+				});
+		});
+	}
+
+	@Test
+	@WithPackageResources("test.jks")
+	@SuppressWarnings("unchecked")
+	void configureWithSslBundleWithoutHostnameVerification() {
+		List<String> properties = new ArrayList<>();
+		properties.add("spring.elasticsearch.restclient.ssl.bundle=mybundle");
+		properties.add("spring.elasticsearch.restclient.ssl.verify-hostname=false");
+		properties.add("spring.ssl.bundle.jks.mybundle.truststore.location=classpath:test.jks");
+		properties.add("spring.ssl.bundle.jks.mybundle.options.ciphers=DESede");
+		properties.add("spring.ssl.bundle.jks.mybundle.options.enabled-protocols=TLSv1.3");
+		this.contextRunner.withPropertyValues(properties.toArray(String[]::new)).run((context) -> {
+			assertThat(context).hasSingleBean(Rest5Client.class);
+			Rest5Client restClient = context.getBean(Rest5Client.class);
+			assertThat(restClient).extracting("client.manager.connectionOperator.tlsStrategyLookup")
+				.asInstanceOf(InstanceOfAssertFactories.type(Registry.class))
+				.extracting((registry) -> registry.lookup("https"))
+				.satisfies((tlsStrategy) -> {
+					assertThat(tlsStrategy).extracting("supportedProtocols").isEqualTo(new String[] { "TLSv1.3" });
+					assertThat(tlsStrategy).extracting("supportedCipherSuites").isEqualTo(new String[] { "DESede" });
+					assertThat(tlsStrategy).extracting("hostnameVerifier").isSameAs(NoopHostnameVerifier.INSTANCE);
 				});
 		});
 	}

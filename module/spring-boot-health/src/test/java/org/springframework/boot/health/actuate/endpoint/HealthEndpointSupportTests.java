@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.health.actuate.endpoint;
@@ -201,6 +190,16 @@ abstract class HealthEndpointSupportTests<E extends HealthEndpointSupport<H, D>,
 	}
 
 	@Test
+	void getResultWhenNestedPathDoesNotExistReturnsNull() {
+		Map<String, C> contributors = new LinkedHashMap<>();
+		contributors.put("spring", createContributor(this.up));
+		R registry = createRegistry("test", createCompositeContributor(contributors));
+		Result<D> result = create(registry, this.groups).getResult(ApiVersion.V3, null, SecurityContext.NONE, false,
+				"missing", "spring");
+		assertThat(result).isNull();
+	}
+
+	@Test
 	void getResultWhenPathIsEmptyIncludesGroups() {
 		R registry = createRegistry("test", createContributor(this.up));
 		E endpoint = create(registry, this.groups);
@@ -348,6 +347,20 @@ abstract class HealthEndpointSupportTests<E extends HealthEndpointSupport<H, D>,
 		E endpoint = create(registry, groups);
 		Result<D> result = endpoint.getResult(ApiVersion.V3, WebServerNamespace.SERVER, SecurityContext.NONE, false,
 				"healthz");
+		assertThat(result).isNotNull();
+		CompositeHealthDescriptor descriptor = (CompositeHealthDescriptor) getDescriptor(result);
+		assertThat(descriptor.getComponents()).containsKey("test");
+	}
+
+	@Test
+	void getResultWhenGroupHasMultiSegmentAdditionalPath() {
+		R registry = createRegistry("test", createContributor(this.up));
+		TestHealthEndpointGroup testGroup = new TestHealthEndpointGroup((name) -> name.startsWith("test"));
+		testGroup.setAdditionalPath(AdditionalHealthEndpointPath.from("server:/myBasePath/health"));
+		HealthEndpointGroups groups = HealthEndpointGroups.of(this.primaryGroup, Map.of("testGroup", testGroup));
+		E endpoint = create(registry, groups);
+		Result<D> result = endpoint.getResult(ApiVersion.V3, WebServerNamespace.SERVER, SecurityContext.NONE, false,
+				"myBasePath", "health");
 		assertThat(result).isNotNull();
 		CompositeHealthDescriptor descriptor = (CompositeHealthDescriptor) getDescriptor(result);
 		assertThat(descriptor.getComponents()).containsKey("test");

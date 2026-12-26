@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.env;
@@ -19,6 +8,7 @@ package org.springframework.boot.env;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -74,6 +64,7 @@ import org.springframework.util.StringUtils;
  * mounts.
  *
  * @author Phillip Webb
+ * @author Yu Xia
  * @since 2.4.0
  */
 public class ConfigTreePropertySource extends EnumerablePropertySource<Path>
@@ -212,14 +203,14 @@ public class ConfigTreePropertySource extends EnumerablePropertySource<Path>
 		static Map<String, PropertyFile> findAll(Path sourceDirectory, Set<Option> options) {
 			try {
 				Map<String, PropertyFile> propertyFiles = new TreeMap<>();
-				try (Stream<Path> pathStream = Files.find(sourceDirectory, MAX_DEPTH, PropertyFile::isPropertyFile,
-						FileVisitOption.FOLLOW_LINKS)) {
-					pathStream.forEach((path) -> {
-						String name = getName(sourceDirectory.relativize(path));
+				try (Stream<Path> paths = Files.find(sourceDirectory, MAX_DEPTH,
+						PropertyFile::isRegularFileOrSymbolicLink, FileVisitOption.FOLLOW_LINKS)) {
+					paths.forEach((path) -> {
+						Path relativePath = sourceDirectory.relativize(path);
+						String name = getName(relativePath);
 						if (StringUtils.hasText(name)) {
-							if (options.contains(Option.USE_LOWERCASE_NAMES)) {
-								name = name.toLowerCase(Locale.getDefault());
-							}
+							name = (options.contains(Option.USE_LOWERCASE_NAMES)) ? name.toLowerCase(Locale.ROOT)
+									: name;
 							propertyFiles.put(name, new PropertyFile(path, options));
 						}
 					});
@@ -231,20 +222,16 @@ public class ConfigTreePropertySource extends EnumerablePropertySource<Path>
 			}
 		}
 
-		private static boolean isPropertyFile(Path path, BasicFileAttributes attributes) {
-			return !hasHiddenPathElement(path) && (attributes.isRegularFile() || attributes.isSymbolicLink());
+		private static boolean isRegularFileOrSymbolicLink(Path path, BasicFileAttributes attributes) {
+			return attributes.isRegularFile() || attributes.isSymbolicLink();
 		}
 
-		private static boolean hasHiddenPathElement(Path path) {
-			for (Path element : path) {
+		private static @Nullable String getName(Path relativePath) {
+			for (Path element : relativePath) {
 				if (element.toString().startsWith("..")) {
-					return true;
+					return null;
 				}
 			}
-			return false;
-		}
-
-		private static String getName(Path relativePath) {
 			int nameCount = relativePath.getNameCount();
 			if (nameCount == 1) {
 				return relativePath.toString();
@@ -309,7 +296,7 @@ public class ConfigTreePropertySource extends EnumerablePropertySource<Path>
 
 		@Override
 		public String toString() {
-			String string = new String(getBytes());
+			String string = new String(getBytes(), StandardCharsets.UTF_8);
 			if (this.autoTrimTrailingNewLine) {
 				string = autoTrimTrailingNewLine(string);
 			}

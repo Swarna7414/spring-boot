@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.loader.net.protocol.jar;
@@ -45,6 +34,7 @@ import org.springframework.boot.loader.net.util.UrlDecoder;
  * @author Phillip Webb
  * @author Andy Wilkinson
  * @author Rostyslav Dudka
+ * @author Sharan Bharmshetty
  */
 final class JarUrlConnection extends java.net.JarURLConnection {
 
@@ -335,15 +325,12 @@ final class JarUrlConnection extends java.net.JarURLConnection {
 		String spec = url.getFile();
 		if (spec.startsWith("nested:")) {
 			int separator = spec.indexOf("!/");
-			boolean specHasEntry = (separator != -1) && (separator + 2 != spec.length());
-			if (specHasEntry) {
-				URL jarFileUrl = new URL(spec.substring(0, separator));
-				if ("runtime".equals(url.getRef())) {
-					jarFileUrl = new URL(jarFileUrl, "#runtime");
-				}
+			boolean specHasJarEntry = (separator != -1) && (separator + 2 != spec.length());
+			if (specHasJarEntry) {
+				String jarFileSpec = spec.substring(0, separator);
+				boolean runtimeRef = "runtime".equals(url.getRef());
+				JarFile jarFile = jarFiles.getOrCreateAndCache(jarFileSpec, runtimeRef);
 				String entryName = UrlDecoder.decode(spec.substring(separator + 2));
-				JarFile jarFile = jarFiles.getOrCreate(true, jarFileUrl);
-				jarFiles.cacheIfAbsent(true, jarFileUrl, jarFile);
 				if (!hasEntry(jarFile, entryName)) {
 					return notFoundConnection(jarFile.getName(), entryName);
 				}

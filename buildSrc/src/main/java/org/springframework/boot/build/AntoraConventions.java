@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build;
@@ -38,10 +27,8 @@ import org.gradle.api.file.FileCollection;
 import org.gradle.api.logging.LogLevel;
 import org.gradle.api.plugins.JavaBasePlugin;
 import org.gradle.api.plugins.JavaPlugin;
-import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.Copy;
-import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.TaskProvider;
 import tools.jackson.databind.json.JsonMapper;
@@ -105,20 +92,10 @@ public class AntoraConventions {
 					task.getOutputDirectory().set(project.getLayout().getBuildDirectory().dir(task.getName()));
 				});
 		project.getPlugins().withType(JavaPlugin.class, (java) -> {
-			String runtimeClasspathConfigurationName = project.getExtensions()
-				.getByType(JavaPluginExtension.class)
-				.getSourceSets()
-				.getByName(SourceSet.MAIN_SOURCE_SET_NAME)
-				.getRuntimeClasspathConfigurationName();
-			Configuration javadocMacros = project.getConfigurations().create("javadocMacros", (configuration) -> {
-				configuration.extendsFrom(project.getConfigurations().getByName(runtimeClasspathConfigurationName));
-				configuration.setDescription(
-						"Dependencies referenced in javadoc macros. Extends from " + runtimeClasspathConfigurationName);
-				configuration.setCanBeResolved(true);
-				configuration.setCanBeDeclared(true);
-				configuration.setCanBeConsumed(false);
-			});
-			checkAntoraJavadocMacros.configure((macrosTask) -> macrosTask.setClasspath(javadocMacros));
+			Configuration runtimeClasspath = project.getConfigurations()
+				.getByName(JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME);
+			checkAntoraJavadocMacros.configure((macrosTask) -> macrosTask.setClasspath(runtimeClasspath));
+			tasks.withType(AntoraTask.class).configureEach((antora) -> antora.dependsOn(checkAntoraJavadocMacros));
 		});
 	}
 
@@ -188,7 +165,7 @@ public class AntoraConventions {
 		antoraTask.dependsOn(npmInstallTask, generateAntoraPlaybookTask);
 		antoraTask.setPlaybook("antora-playbook.yml");
 		antoraTask.setUiBundleUrl(getUiBundleUrl(project));
-		antoraTask.getArgs().set(project.provider(() -> getAntoraNpxArs(project, antoraTask)));
+		antoraTask.getArgs().set(project.provider(() -> getAntoraNpxArgs(project, antoraTask)));
 		project.getPlugins()
 			.withType(JavaBasePlugin.class,
 					(javaBasePlugin) -> project.getTasks()
@@ -196,7 +173,7 @@ public class AntoraConventions {
 						.dependsOn(antoraTask));
 	}
 
-	private List<String> getAntoraNpxArs(Project project, AntoraTask antoraTask) {
+	private List<String> getAntoraNpxArgs(Project project, AntoraTask antoraTask) {
 		logWarningIfNodeModulesInUserHome(project);
 		StartParameter startParameter = project.getGradle().getStartParameter();
 		boolean showStacktrace = startParameter.getShowStacktrace().name().startsWith("ALWAYS");

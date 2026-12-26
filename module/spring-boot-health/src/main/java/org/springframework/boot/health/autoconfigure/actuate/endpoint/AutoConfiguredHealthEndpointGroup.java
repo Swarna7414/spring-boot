@@ -1,23 +1,11 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.health.autoconfigure.actuate.endpoint;
 
 import java.util.Collection;
-import java.util.function.Predicate;
 
 import org.jspecify.annotations.Nullable;
 
@@ -27,9 +15,10 @@ import org.springframework.boot.health.actuate.endpoint.AdditionalHealthEndpoint
 import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroup;
 import org.springframework.boot.health.actuate.endpoint.HttpCodeStatusMapper;
 import org.springframework.boot.health.actuate.endpoint.StatusAggregator;
+import org.springframework.boot.health.autoconfigure.contributor.HealthContributorMembership;
 
 /**
- * Auto-configured {@link HealthEndpointGroup} backed by {@link HealthProperties}.
+ * Auto-configured {@link HealthEndpointGroup}.
  *
  * @author Phillip Webb
  * @author Andy Wilkinson
@@ -37,7 +26,7 @@ import org.springframework.boot.health.actuate.endpoint.StatusAggregator;
  */
 class AutoConfiguredHealthEndpointGroup implements HealthEndpointGroup {
 
-	private final Predicate<String> members;
+	private final HealthContributorMembership membership;
 
 	private final StatusAggregator statusAggregator;
 
@@ -53,7 +42,7 @@ class AutoConfiguredHealthEndpointGroup implements HealthEndpointGroup {
 
 	/**
 	 * Create a new {@link AutoConfiguredHealthEndpointGroup} instance.
-	 * @param members a predicate used to test for group membership
+	 * @param membership used to test for group membership
 	 * @param statusAggregator the status aggregator to use
 	 * @param httpCodeStatusMapper the HTTP code status mapper to use
 	 * @param showComponents the show components setting
@@ -61,10 +50,10 @@ class AutoConfiguredHealthEndpointGroup implements HealthEndpointGroup {
 	 * @param roles the roles to match
 	 * @param additionalPath the additional path to use for this group
 	 */
-	AutoConfiguredHealthEndpointGroup(Predicate<String> members, StatusAggregator statusAggregator,
+	AutoConfiguredHealthEndpointGroup(HealthContributorMembership membership, StatusAggregator statusAggregator,
 			HttpCodeStatusMapper httpCodeStatusMapper, @Nullable Show showComponents, Show showDetails,
 			Collection<String> roles, @Nullable AdditionalHealthEndpointPath additionalPath) {
-		this.members = members;
+		this.membership = membership;
 		this.statusAggregator = statusAggregator;
 		this.httpCodeStatusMapper = httpCodeStatusMapper;
 		this.showComponents = showComponents;
@@ -75,7 +64,7 @@ class AutoConfiguredHealthEndpointGroup implements HealthEndpointGroup {
 
 	@Override
 	public boolean isMember(String name) {
-		return this.members.test(name);
+		return this.membership.isMember(name);
 	}
 
 	@Override

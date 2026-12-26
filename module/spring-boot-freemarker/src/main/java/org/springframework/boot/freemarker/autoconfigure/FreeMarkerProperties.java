@@ -1,24 +1,12 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.freemarker.autoconfigure;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -123,12 +111,12 @@ public class FreeMarkerProperties {
 	/**
 	 * Well-known FreeMarker keys which are passed to FreeMarker's Configuration.
 	 */
-	private Map<String, String> settings = new HashMap<>();
+	private Map<String, String> settings = new LinkedHashMap<>();
 
 	/**
 	 * List of template paths.
 	 */
-	private String[] templateLoaderPath = new String[] { DEFAULT_TEMPLATE_LOADER_PATH };
+	private String[] templateLoaderPath = { DEFAULT_TEMPLATE_LOADER_PATH };
 
 	/**
 	 * Whether to prefer file system access for template loading to enable hot detection
@@ -277,9 +265,9 @@ public class FreeMarkerProperties {
 	}
 
 	/**
-	 * Apply the given properties to a {@link AbstractTemplateViewResolver}. Use Object in
-	 * signature to avoid runtime dependency on MVC, which means that the template engine
-	 * can be used in a non-web application.
+	 * Apply the given properties to an {@link AbstractTemplateViewResolver}. Use Object
+	 * in signature to avoid runtime dependency on MVC, which means that the template
+	 * engine can be used in a non-web application.
 	 * @param viewResolver the resolver to apply the properties to.
 	 */
 	public void applyToMvcViewResolver(Object viewResolver) {

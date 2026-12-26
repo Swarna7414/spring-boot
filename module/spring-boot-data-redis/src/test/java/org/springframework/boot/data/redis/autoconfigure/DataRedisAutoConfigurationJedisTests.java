@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.data.redis.autoconfigure;
@@ -270,7 +259,34 @@ class DataRedisAutoConfigurationJedisTests {
 		this.contextRunner.withPropertyValues("spring.data.redis.ssl.enabled:true").run((context) -> {
 			JedisConnectionFactory cf = context.getBean(JedisConnectionFactory.class);
 			assertThat(cf.isUseSsl()).isTrue();
+			assertThat(cf.getClientConfiguration().getSslParameters())
+				.hasValueSatisfying((sslParameters) -> assertThat(sslParameters.getEndpointIdentificationAlgorithm())
+					.isEqualTo("HTTPS"));
 		});
+	}
+
+	@Test
+	void testRedisConfigurationWithSslEnabledAndVerifyHostnameDisabled() {
+		this.contextRunner
+			.withPropertyValues("spring.data.redis.ssl.enabled:true", "spring.data.redis.ssl.verify-hostname:false")
+			.run((context) -> {
+				JedisConnectionFactory cf = context.getBean(JedisConnectionFactory.class);
+				assertThat(cf.isUseSsl()).isTrue();
+				assertThat(cf.getClientConfiguration().getSslParameters()).hasValueSatisfying(
+						(sslParameters) -> assertThat(sslParameters.getEndpointIdentificationAlgorithm()).isNull());
+			});
+	}
+
+	@Test
+	void testRedisUrlWithSslVerifiesHostname() {
+		this.contextRunner.withPropertyValues("spring.data.redis.url:rediss://user:password@example:33")
+			.run((context) -> {
+				JedisConnectionFactory cf = context.getBean(JedisConnectionFactory.class);
+				assertThat(cf.isUseSsl()).isTrue();
+				assertThat(cf.getClientConfiguration().getSslParameters()).hasValueSatisfying(
+						(sslParameters) -> assertThat(sslParameters.getEndpointIdentificationAlgorithm())
+							.isEqualTo("HTTPS"));
+			});
 	}
 
 	@Test
@@ -284,6 +300,50 @@ class DataRedisAutoConfigurationJedisTests {
 			.run((context) -> {
 				JedisConnectionFactory cf = context.getBean(JedisConnectionFactory.class);
 				assertThat(cf.isUseSsl()).isTrue();
+			});
+	}
+
+	@Test
+	@WithPackageResources("test.jks")
+	void testRedisUrlWithSslBundleKeepsBundleOptionsAndVerifiesHostname() {
+		this.contextRunner
+			.withPropertyValues("spring.data.redis.url:rediss://user:password@example:33",
+					"spring.data.redis.ssl.bundle:test-bundle",
+					"spring.ssl.bundle.jks.test-bundle.options.ciphers:TLS_AES_128_GCM_SHA256",
+					"spring.ssl.bundle.jks.test-bundle.options.enabled-protocols:TLSv1.3",
+					"spring.ssl.bundle.jks.test-bundle.keystore.location:classpath:test.jks",
+					"spring.ssl.bundle.jks.test-bundle.keystore.password:secret",
+					"spring.ssl.bundle.jks.test-bundle.key.password:password")
+			.run((context) -> {
+				JedisConnectionFactory cf = context.getBean(JedisConnectionFactory.class);
+				assertThat(cf.isUseSsl()).isTrue();
+				assertThat(cf.getClientConfiguration().getSslParameters()).hasValueSatisfying((sslParameters) -> {
+					assertThat(sslParameters.getEndpointIdentificationAlgorithm()).isEqualTo("HTTPS");
+					assertThat(sslParameters.getCipherSuites()).containsExactly("TLS_AES_128_GCM_SHA256");
+					assertThat(sslParameters.getProtocols()).containsExactly("TLSv1.3");
+				});
+			});
+	}
+
+	@Test
+	@WithPackageResources("test.jks")
+	void testRedisUrlWithSslBundleAndVerifyHostnameDisabledKeepsBundleOptions() {
+		this.contextRunner
+			.withPropertyValues("spring.data.redis.url:rediss://user:password@example:33",
+					"spring.data.redis.ssl.bundle:test-bundle", "spring.data.redis.ssl.verify-hostname:false",
+					"spring.ssl.bundle.jks.test-bundle.options.ciphers:TLS_AES_128_GCM_SHA256",
+					"spring.ssl.bundle.jks.test-bundle.options.enabled-protocols:TLSv1.3",
+					"spring.ssl.bundle.jks.test-bundle.keystore.location:classpath:test.jks",
+					"spring.ssl.bundle.jks.test-bundle.keystore.password:secret",
+					"spring.ssl.bundle.jks.test-bundle.key.password:password")
+			.run((context) -> {
+				JedisConnectionFactory cf = context.getBean(JedisConnectionFactory.class);
+				assertThat(cf.isUseSsl()).isTrue();
+				assertThat(cf.getClientConfiguration().getSslParameters()).hasValueSatisfying((sslParameters) -> {
+					assertThat(sslParameters.getEndpointIdentificationAlgorithm()).isNull();
+					assertThat(sslParameters.getCipherSuites()).containsExactly("TLS_AES_128_GCM_SHA256");
+					assertThat(sslParameters.getProtocols()).containsExactly("TLSv1.3");
+				});
 			});
 	}
 

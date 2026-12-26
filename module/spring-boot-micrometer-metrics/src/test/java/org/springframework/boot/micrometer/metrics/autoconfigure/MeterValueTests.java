@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.metrics.autoconfigure;
@@ -35,15 +24,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MeterValueTests {
 
 	@Test
-	void getValueForDistributionSummaryWhenFromNumberShouldReturnDoubleValue() {
+	void getValueForDistributionSummaryWhenFromDecimalNumberShouldReturnDoubleValue() {
 		MeterValue meterValue = MeterValue.valueOf(123.42);
 		assertThat(meterValue.getValue(Type.DISTRIBUTION_SUMMARY)).isEqualTo(123.42);
 	}
 
 	@Test
-	void getValueForDistributionSummaryWhenFromNumberStringShouldReturnDoubleValue() {
+	void getValueForDistributionSummaryWhenFromWholeNumberShouldReturnDoubleValue() {
+		MeterValue meterValue = MeterValue.valueOf(123);
+		assertThat(meterValue.getValue(Type.DISTRIBUTION_SUMMARY)).isEqualTo(123);
+	}
+
+	@Test
+	void getValueForDistributionSummaryWhenFromDecimalNumberStringShouldReturnDoubleValue() {
 		MeterValue meterValue = MeterValue.valueOf("123.42");
 		assertThat(meterValue.getValue(Type.DISTRIBUTION_SUMMARY)).isEqualTo(123.42);
+	}
+
+	@Test
+	void getValueForDistributionSummaryWhenFromWholeNumberStringShouldReturnDoubleValue() {
+		MeterValue meterValue = MeterValue.valueOf("123");
+		assertThat(meterValue.getValue(Type.DISTRIBUTION_SUMMARY)).isEqualTo(123);
 	}
 
 	@Test
@@ -71,11 +72,28 @@ class MeterValueTests {
 	}
 
 	@Test
+	void getValueForLongTaskTimerWhenFromNumberShouldReturnMsToNanosValue() {
+		MeterValue meterValue = MeterValue.valueOf(123d);
+		assertThat(meterValue.getValue(Type.LONG_TASK_TIMER)).isEqualTo(123000000);
+	}
+
+	@Test
+	void getValueForLongTaskTimerWhenFromNumberStringShouldReturnMsToNanosValue() {
+		MeterValue meterValue = MeterValue.valueOf("123");
+		assertThat(meterValue.getValue(Type.LONG_TASK_TIMER)).isEqualTo(123000000);
+	}
+
+	@Test
+	void getValueForLongTaskTimerWhenFromDurationStringShouldReturnDurationNanos() {
+		MeterValue meterValue = MeterValue.valueOf("123ms");
+		assertThat(meterValue.getValue(Type.LONG_TASK_TIMER)).isEqualTo(123000000);
+	}
+
+	@Test
 	void getValueForOthersShouldReturnNull() {
 		MeterValue meterValue = MeterValue.valueOf("123");
 		assertThat(meterValue.getValue(Type.COUNTER)).isNull();
 		assertThat(meterValue.getValue(Type.GAUGE)).isNull();
-		assertThat(meterValue.getValue(Type.LONG_TASK_TIMER)).isNull();
 		assertThat(meterValue.getValue(Type.OTHER)).isNull();
 	}
 

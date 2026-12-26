@@ -1,21 +1,11 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jarmode.tools;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -25,15 +15,20 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
@@ -54,6 +49,8 @@ import org.springframework.util.StringUtils;
  * The {@code 'extract'} tools command.
  *
  * @author Moritz Halbritter
+ * @author Dongliang Xie
+ * @author Danish Nawab
  */
 class ExtractCommand extends Command {
 
@@ -82,11 +79,15 @@ class ExtractCommand extends Command {
 			"Name of the libraries directory. Only applicable when not using --launcher. Defaults to lib/");
 
 	private static final Option APPLICATION_FILENAME_OPTION = Option.of("application-filename", "string",
-			"Name of the application JAR file. Only applicable when not using --launcher. Defaults to the uber JAR filename");
+			"Name of the application JAR file. Only applicable when not using --launcher. Defaults to the uber JAR filename, with the extension replaced by .jar");
+
+	private static final String META_INF_DIRECTORY = "META-INF/";
 
 	private final Context context;
 
 	private final @Nullable Layers layers;
+
+	private final Directories directories = new Directories();
 
 	ExtractCommand(Context context) {
 		this(context, null);
@@ -116,6 +117,7 @@ class ExtractCommand extends Command {
 				extractLibraries(fileResolver, jarStructure, options);
 				createApplication(jarStructure, fileResolver, options);
 			}
+			this.directories.applyTimeAttributes(getManifestEntry());
 		}
 		catch (IOException ex) {
 			throw new UncheckedIOException(ex);
@@ -180,7 +182,7 @@ class ExtractCommand extends Command {
 		}
 		Layers layers = getLayers();
 		Set<String> layersToExtract = StringUtils.commaDelimitedListToSet(options.get(LAYERS_OPTION));
-		return new LayersFileResolver(destination, layers, layersToExtract, applicationFilename);
+		return new LayersFileResolver(destination, layers, layersToExtract, applicationFilename, this.directories);
 	}
 
 	private File getDestination(Map<Option, @Nullable String> options) {
@@ -241,13 +243,27 @@ class ExtractCommand extends Command {
 		}
 		String librariesDirectory = getLibrariesDirectory(options);
 		Manifest manifest = jarStructure.createLauncherManifest((library) -> librariesDirectory + library);
-		mkdirs(file.getParentFile());
-		try (JarOutputStream output = new JarOutputStream(new FileOutputStream(file), manifest)) {
-			EnumSet<Type> allowedTypes = EnumSet.of(Type.APPLICATION_CLASS_OR_RESOURCE, Type.META_INF);
+		this.directories.create(file.getParentFile());
+		try (JarOutputStream output = new JarOutputStream(new FileOutputStream(file))) {
 			Set<String> writtenEntries = new HashSet<>();
-			withJarEntries(this.context.getArchiveFile(), ((stream, jarEntry) -> {
+			ManifestWriter manifestWriter = (sourceJarFile) -> {
+				JarEntry entry = createJarEntry(JarFile.MANIFEST_NAME,
+						sourceJarFile.getJarEntry(JarFile.MANIFEST_NAME));
+				output.putNextEntry(createJarEntry(META_INF_DIRECTORY, entry));
+				output.closeEntry();
+				writtenEntries.add(META_INF_DIRECTORY);
+				output.putNextEntry(entry);
+				manifest.write(new BufferedOutputStream(output));
+				output.closeEntry();
+			};
+			EnumSet<Type> allowedTypes = EnumSet.of(Type.APPLICATION_CLASS_OR_RESOURCE, Type.META_INF,
+					Type.WEB_RESOURCE);
+			withJarEntries(this.context.getArchiveFile(), manifestWriter, ((stream, jarEntry) -> {
 				Entry entry = jarStructure.resolve(jarEntry);
 				if (entry != null && allowedTypes.contains(entry.type()) && StringUtils.hasLength(entry.location())) {
+					if (entry.type() == Type.WEB_RESOURCE) {
+						writeParentDirectories(output, writtenEntries, entry.location(), jarEntry);
+					}
 					JarEntry newJarEntry = createJarEntry(entry.location(), jarEntry);
 					if (writtenEntries.add(newJarEntry.getName())) {
 						output.putNextEntry(newJarEntry);
@@ -256,13 +272,35 @@ class ExtractCommand extends Command {
 					}
 					else {
 						if (!newJarEntry.isDirectory()) {
-							throw new IllegalStateException("Duplicate jar entry '%s' from original location '%s'"
+							throw new JarModeErrorException("Duplicate jar entry '%s' from original location '%s'"
 								.formatted(newJarEntry.getName(), entry.originalLocation()));
 						}
 					}
 				}
 			}));
 		}
+		copyTimestamps(this.context.getArchiveFile(), file);
+	}
+
+	private void writeParentDirectories(JarOutputStream output, Set<String> writtenEntries, String location,
+			JarEntry originalEntry) throws IOException {
+		int index = location.indexOf('/');
+		while (index != -1 && index < location.length() - 1) {
+			String directory = location.substring(0, index + 1);
+			if (writtenEntries.add(directory)) {
+				output.putNextEntry(createJarEntry(directory, originalEntry));
+				output.closeEntry();
+			}
+			index = location.indexOf('/', index + 1);
+		}
+	}
+
+	private void copyTimestamps(File source, File destination) throws IOException {
+		BasicFileAttributes sourceAttributes = Files.getFileAttributeView(source.toPath(), BasicFileAttributeView.class)
+			.readAttributes();
+		Files.getFileAttributeView(destination.toPath(), BasicFileAttributeView.class)
+			.setTimes(sourceAttributes.lastModifiedTime(), sourceAttributes.lastAccessTime(),
+					sourceAttributes.creationTime());
 	}
 
 	private String getApplicationFilename(Map<Option, @Nullable String> options) {
@@ -270,20 +308,50 @@ class ExtractCommand extends Command {
 		if (value != null) {
 			return value;
 		}
-		return this.context.getArchiveFile().getName();
+		File archiveFile = this.context.getArchiveFile();
+		if (ArchiveType.of(archiveFile) == ArchiveType.WAR) {
+			return stripExtension(archiveFile.getName()) + ".jar";
+		}
+		return archiveFile.getName();
 	}
 
-	private static void extractEntry(InputStream stream, JarEntry entry, File file) throws IOException {
-		mkdirs(file.getParentFile());
+	private void extractEntry(InputStream stream, JarEntry entry, File file) throws IOException {
+		this.directories.create(file.getParentFile());
 		try (OutputStream out = new FileOutputStream(file)) {
 			StreamUtils.copy(stream, out);
 		}
+		copyTimeAttributes(entry, file);
+	}
+
+	private static void copyTimeAttributes(JarEntry entry, File file) {
 		try {
 			Files.getFileAttributeView(file.toPath(), BasicFileAttributeView.class)
 				.setTimes(getLastModifiedTime(entry), getLastAccessTime(entry), getCreationTime(entry));
 		}
 		catch (IOException ex) {
 			// File system does not support setting time attributes. Continue.
+		}
+	}
+
+	private @Nullable JarEntry getManifestEntry() throws IOException {
+		try (JarFile jarFile = new JarFile(this.context.getArchiveFile())) {
+			return jarFile.getJarEntry(JarFile.MANIFEST_NAME);
+		}
+	}
+
+	private static JarEntry createJarEntry(String location, JarEntry originalEntry) {
+		JarEntry entry = new JarEntry(location);
+		if (originalEntry != null) {
+			copyFileTime(getLastModifiedTime(originalEntry), entry::setLastModifiedTime);
+			copyFileTime(getLastAccessTime(originalEntry), entry::setLastAccessTime);
+			copyFileTime(getCreationTime(originalEntry), entry::setCreationTime);
+		}
+		return entry;
+	}
+
+	private static void copyFileTime(@Nullable FileTime fileTime, Consumer<FileTime> setter) {
+		if (fileTime != null) {
+			setter.accept(fileTime);
 		}
 	}
 
@@ -299,31 +367,16 @@ class ExtractCommand extends Command {
 		return (entry.getLastModifiedTime() != null) ? entry.getLastModifiedTime() : entry.getCreationTime();
 	}
 
-	private static void mkdirs(File file) throws IOException {
-		if (!file.exists() && !file.mkdirs()) {
-			throw new IOException("Unable to create directory " + file);
-		}
-	}
-
-	private static JarEntry createJarEntry(String location, JarEntry originalEntry) {
-		JarEntry jarEntry = new JarEntry(location);
-		FileTime lastModifiedTime = getLastModifiedTime(originalEntry);
-		if (lastModifiedTime != null) {
-			jarEntry.setLastModifiedTime(lastModifiedTime);
-		}
-		FileTime lastAccessTime = getLastAccessTime(originalEntry);
-		if (lastAccessTime != null) {
-			jarEntry.setLastAccessTime(lastAccessTime);
-		}
-		FileTime creationTime = getCreationTime(originalEntry);
-		if (creationTime != null) {
-			jarEntry.setCreationTime(creationTime);
-		}
-		return jarEntry;
-	}
-
 	private static void withJarEntries(File file, ThrowingConsumer callback) throws IOException {
+		withJarEntries(file, null, callback);
+	}
+
+	private static void withJarEntries(File file, @Nullable ManifestWriter manifestWriter, ThrowingConsumer callback)
+			throws IOException {
 		try (JarFile jarFile = new JarFile(file)) {
+			if (manifestWriter != null) {
+				manifestWriter.writeManifest(jarFile);
+			}
 			Enumeration<JarEntry> entries = jarFile.entries();
 			while (entries.hasMoreElements()) {
 				JarEntry entry = entries.nextElement();
@@ -337,18 +390,29 @@ class ExtractCommand extends Command {
 	}
 
 	private static File assertFileIsContainedInDirectory(File directory, File file, String name) throws IOException {
-		String canonicalOutputPath = directory.getCanonicalPath() + File.separator;
-		String canonicalEntryPath = file.getCanonicalPath();
-		Assert.state(canonicalEntryPath.startsWith(canonicalOutputPath),
+		Path canonicalOutputPath = directory.getCanonicalFile().toPath();
+		Path canonicalEntryPath = file.getCanonicalFile().toPath();
+		Assert.state(isFileContainedInDirectory(canonicalOutputPath, canonicalEntryPath),
 				() -> "Entry '%s' would be written to '%s'. This is outside the output location of '%s'. Verify the contents of your archive."
 					.formatted(name, canonicalEntryPath, canonicalOutputPath));
 		return file;
+	}
+
+	private static boolean isFileContainedInDirectory(Path directory, Path file) {
+		return !file.equals(directory) && file.startsWith(directory);
 	}
 
 	@FunctionalInterface
 	private interface EntryNameTransformer {
 
 		@Nullable String getName(JarEntry entry);
+
+	}
+
+	@FunctionalInterface
+	private interface ManifestWriter {
+
+		void writeManifest(JarFile sourceJarFile) throws IOException;
 
 	}
 
@@ -428,6 +492,8 @@ class ExtractCommand extends Command {
 
 	private static final class LayersFileResolver implements FileResolver {
 
+		private final Directories directories;
+
 		private final Layers layers;
 
 		private final Set<String> layersToExtract;
@@ -436,7 +502,9 @@ class ExtractCommand extends Command {
 
 		private final String applicationFilename;
 
-		LayersFileResolver(File directory, Layers layers, Set<String> layersToExtract, String applicationFilename) {
+		LayersFileResolver(File directory, Layers layers, Set<String> layersToExtract, String applicationFilename,
+				Directories directories) {
+			this.directories = directories;
 			this.layers = layers;
 			this.layersToExtract = layersToExtract;
 			this.directory = directory;
@@ -447,7 +515,7 @@ class ExtractCommand extends Command {
 		public void createDirectories() throws IOException {
 			for (String layer : this.layers) {
 				if (shouldExtractLayer(layer)) {
-					mkdirs(getLayerDirectory(layer));
+					this.directories.create(getLayerDirectory(layer));
 				}
 			}
 		}
@@ -456,8 +524,8 @@ class ExtractCommand extends Command {
 		public @Nullable File resolve(String originalName, String newName) throws IOException {
 			String layer = this.layers.getLayer(originalName);
 			if (shouldExtractLayer(layer)) {
-				File directory = getLayerDirectory(layer);
-				return assertFileIsContainedInDirectory(directory, new File(directory, newName), newName);
+				File layerDirectory = getLayerDirectory(layer);
+				return assertFileIsContainedInDirectory(layerDirectory, new File(layerDirectory, newName), newName);
 			}
 			return null;
 		}
@@ -466,19 +534,61 @@ class ExtractCommand extends Command {
 		public @Nullable File resolveApplication() throws IOException {
 			String layer = this.layers.getApplicationLayerName();
 			if (shouldExtractLayer(layer)) {
-				File directory = getLayerDirectory(layer);
-				return assertFileIsContainedInDirectory(directory, new File(directory, this.applicationFilename),
-						this.applicationFilename);
+				File layerDirectory = getLayerDirectory(layer);
+				return assertFileIsContainedInDirectory(layerDirectory,
+						new File(layerDirectory, this.applicationFilename), this.applicationFilename);
 			}
 			return null;
 		}
 
-		private File getLayerDirectory(String layer) {
-			return new File(this.directory, layer);
+		private File getLayerDirectory(String layer) throws IOException {
+			return assertLayerDirectoryLocation(new File(this.directory, layer), layer);
 		}
 
 		private boolean shouldExtractLayer(String layer) {
 			return this.layersToExtract.isEmpty() || this.layersToExtract.contains(layer);
+		}
+
+		private File assertLayerDirectoryLocation(File layerDirectory, String layerName) throws IOException {
+			Path canonicalOutputPath = this.directory.getCanonicalFile().toPath();
+			Path canonicalLayerPath = layerDirectory.getCanonicalFile().toPath();
+			Assert.state(isFileContainedInDirectory(canonicalOutputPath, canonicalLayerPath),
+					() -> "Layer '%s' would be written to '%s'. This is outside the output location of '%s'. Verify the contents of your archive."
+						.formatted(layerName, canonicalLayerPath, canonicalOutputPath));
+			return layerDirectory;
+		}
+
+	}
+
+	/**
+	 * Keep track of directories that have been created.
+	 */
+	private static final class Directories {
+
+		private final Set<File> created = new LinkedHashSet<>();
+
+		void create(File directory) throws IOException {
+			if (directory.exists()) {
+				return;
+			}
+			List<File> missing = new ArrayList<>();
+			File candidate = directory;
+			while (candidate != null && !candidate.exists()) {
+				missing.add(candidate);
+				candidate = candidate.getParentFile();
+			}
+			if (!directory.mkdirs()) {
+				throw new IOException("Unable to create directory " + directory);
+			}
+			this.created.addAll(missing);
+		}
+
+		void applyTimeAttributes(@Nullable JarEntry entry) {
+			if (entry != null) {
+				for (File directory : this.created) {
+					copyTimeAttributes(entry, directory);
+				}
+			}
 		}
 
 	}

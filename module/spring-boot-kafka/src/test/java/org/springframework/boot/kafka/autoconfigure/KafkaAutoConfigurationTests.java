@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.kafka.autoconfigure;
@@ -51,6 +40,7 @@ import org.springframework.aot.hint.predicate.RuntimeHintsPredicates;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.ssl.SslAutoConfiguration;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties.Retry;
+import org.springframework.boot.kafka.autoconfigure.KafkaProperties.Template;
 import org.springframework.boot.ssl.SslBundle;
 import org.springframework.boot.ssl.SslStoreBundle;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
@@ -58,6 +48,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.ContextConsumer;
 import org.springframework.boot.testsupport.assertj.SimpleAsyncTaskExecutorAssert;
 import org.springframework.boot.testsupport.classpath.resources.WithResource;
+import org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizationAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.task.AsyncTaskExecutor;
@@ -94,9 +85,12 @@ import org.springframework.kafka.support.converter.BatchMessageConverter;
 import org.springframework.kafka.support.converter.BatchMessagingMessageConverter;
 import org.springframework.kafka.support.converter.MessagingMessageConverter;
 import org.springframework.kafka.support.converter.RecordMessageConverter;
+import org.springframework.kafka.support.micrometer.KafkaTemplateObservation.DefaultKafkaTemplateObservationConvention;
+import org.springframework.kafka.support.micrometer.KafkaTemplateObservationConvention;
 import org.springframework.kafka.transaction.KafkaAwareTransactionManager;
 import org.springframework.kafka.transaction.KafkaTransactionManager;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.TransactionExecutionListener;
 import org.springframework.util.backoff.ExponentialBackOff;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -120,6 +114,7 @@ import static org.mockito.Mockito.never;
  * @author Phillip Webb
  * @author Scott Frederick
  * @author Yanming Zhou
+ * @author WooSeung Kim
  */
 class KafkaAutoConfigurationTests {
 
@@ -472,6 +467,7 @@ class KafkaAutoConfigurationTests {
 				assertThat(factoryBean.isAutoStartup()).isFalse();
 				assertThat(factoryBean).extracting("cleanupConfig.onStart").isEqualTo(true);
 				assertThat(factoryBean).extracting("cleanupConfig.onStop").isEqualTo(true);
+				assertThat(factoryBean).extracting("leaveGroupOnClose").isEqualTo(false);
 				factoryBean.addListener(listener);
 			})
 			.withPropertyValues("spring.kafka.client-id=cid",
@@ -694,6 +690,19 @@ class KafkaAutoConfigurationTests {
 	}
 
 	@Test
+	void streamsWithLeaveGroupOnClose() {
+		this.contextRunner
+			.withUserConfiguration(EnableKafkaStreamsConfiguration.class, TestKafkaStreamsConfiguration.class)
+			.withPropertyValues("spring.application.name=my-test-app",
+					"spring.kafka.bootstrap-servers=localhost:9092,localhost:9093",
+					"spring.kafka.streams.auto-startup=false", "spring.kafka.streams.leave-group-on-close=true")
+			.run((context) -> {
+				StreamsBuilderFactoryBean streamsBuilderFactoryBean = context.getBean(StreamsBuilderFactoryBean.class);
+				assertThat(streamsBuilderFactoryBean).extracting("leaveGroupOnClose").isEqualTo(true);
+			});
+	}
+
+	@Test
 	void streamsApplicationIdIsMandatory() {
 		this.contextRunner.withUserConfiguration(EnableKafkaStreamsConfiguration.class).run((context) -> {
 			assertThat(context).hasFailed();
@@ -738,35 +747,83 @@ class KafkaAutoConfigurationTests {
 		});
 	}
 
+	@Test
+	void defaultTemplateProperties() {
+		this.contextRunner.run((context) -> {
+			KafkaTemplate<?, ?> kafkaTemplate = context.getBean(KafkaTemplate.class);
+			Template defaultTemplateProperties = new KafkaProperties().getTemplate();
+			assertThat(kafkaTemplate.getDefaultTopic()).isEqualTo(defaultTemplateProperties.getDefaultTopic());
+			assertThat(kafkaTemplate).hasFieldOrPropertyWithValue("transactionIdPrefix",
+					defaultTemplateProperties.getTransactionIdPrefix());
+			assertThat(kafkaTemplate).hasFieldOrPropertyWithValue("closeTimeout",
+					defaultTemplateProperties.getCloseTimeout());
+			assertThat(kafkaTemplate.isAllowNonTransactional())
+				.isEqualTo(defaultTemplateProperties.isAllowNonTransactional());
+			assertThat(kafkaTemplate).hasFieldOrPropertyWithValue("observationEnabled",
+					defaultTemplateProperties.isObservationEnabled());
+		});
+	}
+
+	@Test
+	void templateProperties() {
+		this.contextRunner.withPropertyValues("spring.kafka.template.default-topic=testTopic",
+				"spring.kafka.template.transaction-id-prefix=txOverride", "spring.kafka.template.close-timeout=3m",
+				"spring.kafka.template.allow-non-transactional=true", "spring.kafka.template.observation-enabled=true")
+			.run((context) -> {
+				KafkaTemplate<?, ?> kafkaTemplate = context.getBean(KafkaTemplate.class);
+				assertThat(kafkaTemplate.getKafkaAdmin()).isSameAs(context.getBean(KafkaAdmin.class));
+				assertThat(kafkaTemplate.getDefaultTopic()).isEqualTo("testTopic");
+				assertThat(kafkaTemplate).hasFieldOrPropertyWithValue("transactionIdPrefix", "txOverride");
+				assertThat(kafkaTemplate).hasFieldOrPropertyWithValue("closeTimeout", Duration.ofMinutes(3));
+				assertThat(kafkaTemplate.isAllowNonTransactional()).isTrue();
+				assertThat(kafkaTemplate).hasFieldOrPropertyWithValue("observationEnabled", true);
+			});
+	}
+
+	@Test
+	void templatePropertiesWithAdmin() {
+		this.contextRunner
+			.withPropertyValues("spring.kafka.template.admin.client-id=template",
+					"spring.kafka.template.admin.operation-timeout=2m",
+					"spring.kafka.template.admin.properties.fiz.buz=fix.fox")
+			.run((context) -> {
+				KafkaTemplate<?, ?> kafkaTemplate = context.getBean(KafkaTemplate.class);
+				assertThat(kafkaTemplate.getKafkaAdmin()).satisfies((kafkaAdmin) -> {
+					assertThat(kafkaAdmin).isNotSameAs(context.getBean(KafkaAdmin.class));
+					assertThat(kafkaAdmin.getConfigurationProperties())
+						.containsEntry(AdminClientConfig.CLIENT_ID_CONFIG, "template")
+						.containsEntry("fiz.buz", "fix.fox");
+					assertThat(kafkaAdmin.getOperationTimeout()).isEqualTo(120);
+				});
+			});
+	}
+
 	@SuppressWarnings("unchecked")
 	@Test
 	void listenerProperties() {
 		this.contextRunner
-			.withPropertyValues("spring.kafka.template.default-topic=testTopic",
-					"spring.kafka.template.transaction-id-prefix=txOverride", "spring.kafka.listener.ack-mode=MANUAL",
-					"spring.kafka.listener.client-id=client", "spring.kafka.listener.ack-count=123",
-					"spring.kafka.listener.ack-time=456", "spring.kafka.listener.concurrency=3",
-					"spring.kafka.listener.poll-timeout=2000", "spring.kafka.listener.no-poll-threshold=2.5",
-					"spring.kafka.listener.type=batch", "spring.kafka.listener.idle-between-polls=1s",
-					"spring.kafka.listener.idle-event-interval=1s",
+			.withPropertyValues("spring.kafka.listener.ack-mode=MANUAL", "spring.kafka.listener.client-id=client",
+					"spring.kafka.listener.ack-count=123", "spring.kafka.listener.ack-time=456",
+					"spring.kafka.listener.concurrency=3", "spring.kafka.listener.poll-timeout=2000",
+					"spring.kafka.listener.no-poll-threshold=2.5", "spring.kafka.listener.type=batch",
+					"spring.kafka.listener.idle-between-polls=1s", "spring.kafka.listener.idle-event-interval=1s",
 					"spring.kafka.listener.idle-partition-event-interval=1s",
 					"spring.kafka.listener.monitor-interval=45", "spring.kafka.listener.log-container-config=true",
 					"spring.kafka.listener.missing-topics-fatal=true", "spring.kafka.jaas.enabled=true",
 					"spring.kafka.listener.immediate-stop=true", "spring.kafka.producer.transaction-id-prefix=foo",
 					"spring.kafka.jaas.login-module=foo", "spring.kafka.jaas.control-flag=REQUISITE",
 					"spring.kafka.jaas.options.useKeyTab=true", "spring.kafka.listener.async-acks=true",
-					"spring.kafka.template.observation-enabled=true", "spring.kafka.listener.observation-enabled=true")
+					"spring.kafka.listener.observation-enabled=true",
+					"spring.kafka.listener.await-async-results-on-stop=true")
 			.run((context) -> {
 				DefaultKafkaProducerFactory<?, ?> producerFactory = context.getBean(DefaultKafkaProducerFactory.class);
 				DefaultKafkaConsumerFactory<?, ?> consumerFactory = context.getBean(DefaultKafkaConsumerFactory.class);
 				KafkaTemplate<?, ?> kafkaTemplate = context.getBean(KafkaTemplate.class);
+				assertThat(kafkaTemplate.getKafkaAdmin()).isNull();
+				assertThat(kafkaTemplate).hasFieldOrPropertyWithValue("producerFactory", producerFactory);
 				AbstractKafkaListenerContainerFactory<?, ?, ?> kafkaListenerContainerFactory = (AbstractKafkaListenerContainerFactory<?, ?, ?>) context
 					.getBean(KafkaListenerContainerFactory.class);
 				assertThat(kafkaTemplate.getMessageConverter()).isInstanceOf(MessagingMessageConverter.class);
-				assertThat(kafkaTemplate).hasFieldOrPropertyWithValue("producerFactory", producerFactory);
-				assertThat(kafkaTemplate.getDefaultTopic()).isEqualTo("testTopic");
-				assertThat(kafkaTemplate).hasFieldOrPropertyWithValue("transactionIdPrefix", "txOverride");
-				assertThat(kafkaTemplate).hasFieldOrPropertyWithValue("observationEnabled", true);
 				assertThat(kafkaListenerContainerFactory.getConsumerFactory()).isEqualTo(consumerFactory);
 				ContainerProperties containerProperties = kafkaListenerContainerFactory.getContainerProperties();
 				assertThat(containerProperties.getAckMode()).isEqualTo(AckMode.MANUAL);
@@ -783,6 +840,7 @@ class KafkaAutoConfigurationTests {
 				assertThat(containerProperties.isLogContainerConfig()).isTrue();
 				assertThat(containerProperties.isMissingTopicsFatal()).isTrue();
 				assertThat(containerProperties.isStopImmediate()).isTrue();
+				assertThat(containerProperties.isAwaitAsyncResultsOnStop()).isTrue();
 				assertThat(containerProperties.isObservationEnabled()).isTrue();
 				assertThat(kafkaListenerContainerFactory).extracting("concurrency").isEqualTo(3);
 				assertThat(kafkaListenerContainerFactory.isBatchListener()).isTrue();
@@ -795,6 +853,25 @@ class KafkaAutoConfigurationTests {
 				assertThat(context.getBeansOfType(KafkaTransactionManager.class)).hasSize(1);
 				assertThat(((Map<String, String>) ReflectionTestUtils.getField(jaas, "options")))
 					.containsExactly(entry("useKeyTab", "true"));
+			});
+	}
+
+	@Test
+	void listenerPropertiesWithAdmin() {
+		this.contextRunner
+			.withPropertyValues("spring.kafka.listener.admin.client-id=listener",
+					"spring.kafka.listener.admin.operation-timeout=2m",
+					"spring.kafka.listener.admin.properties.fiz.buz=fix.fox")
+			.run((context) -> {
+				ConcurrentKafkaListenerContainerFactory<?, ?> factory = context
+					.getBean(ConcurrentKafkaListenerContainerFactory.class);
+				ConcurrentMessageListenerContainer<?, ?> container = factory.createContainer("someTopic");
+				assertThat(container.getKafkaAdmin()).satisfies((kafkaAdmin) -> {
+					assertThat(kafkaAdmin.getConfigurationProperties())
+						.containsEntry(AdminClientConfig.CLIENT_ID_CONFIG, "listener")
+						.containsEntry("fiz.buz", "fix.fox");
+					assertThat(kafkaAdmin.getOperationTimeout()).isEqualTo(120);
+				});
 			});
 	}
 
@@ -884,6 +961,19 @@ class KafkaAutoConfigurationTests {
 				ConcurrentKafkaListenerContainerFactory<?, ?> factory = context
 					.getBean(ConcurrentKafkaListenerContainerFactory.class);
 				assertThat(factory).hasFieldOrPropertyWithValue("commonErrorHandler", context.getBean("errorHandler"));
+			});
+	}
+
+	@Test
+	void transactionManagerWithTransactionExecutionListenersIsConfigured() {
+		TransactionExecutionListener listener = mock(TransactionExecutionListener.class);
+		this.contextRunner
+			.withConfiguration(AutoConfigurations.of(TransactionManagerCustomizationAutoConfiguration.class))
+			.withPropertyValues("spring.kafka.producer.transaction-id-prefix=test")
+			.withBean(TransactionExecutionListener.class, () -> listener)
+			.run((context) -> {
+				KafkaTransactionManager<?, ?> transactionManager = context.getBean(KafkaTransactionManager.class);
+				assertThat(transactionManager.getTransactionExecutionListeners()).containsExactly(listener);
 			});
 	}
 
@@ -993,7 +1083,37 @@ class KafkaAutoConfigurationTests {
 	}
 
 	@Test
-	void specificSecurityProtocolOverridesCommonSecurityProtocol() {
+	void specificProducerSecurityProtocolOverridesCommonSecurityProtocol() {
+		this.contextRunner
+			.withPropertyValues("spring.kafka.security.protocol=SSL",
+					"spring.kafka.producer.security.protocol=PLAINTEXT")
+			.run((context) -> {
+				DefaultKafkaConsumerFactory<?, ?> consumerFactory = context.getBean(DefaultKafkaConsumerFactory.class);
+				Map<String, Object> consumerConfigs = consumerFactory.getConfigurationProperties();
+				assertThat(consumerConfigs).containsEntry(CommonClientConfigs.SECURITY_PROTOCOL_CONFIG, "SSL");
+				DefaultKafkaProducerFactory<?, ?> producerFactory = context.getBean(DefaultKafkaProducerFactory.class);
+				Map<String, Object> producerConfigs = producerFactory.getConfigurationProperties();
+				assertThat(producerConfigs).containsEntry(CommonClientConfigs.SECURITY_PROTOCOL_CONFIG, "PLAINTEXT");
+			});
+	}
+
+	@Test
+	void specificConsumerSecurityProtocolOverridesCommonSecurityProtocol() {
+		this.contextRunner
+			.withPropertyValues("spring.kafka.security.protocol=SSL",
+					"spring.kafka.consumer.security.protocol=PLAINTEXT")
+			.run((context) -> {
+				DefaultKafkaProducerFactory<?, ?> producerFactory = context.getBean(DefaultKafkaProducerFactory.class);
+				Map<String, Object> producerConfigs = producerFactory.getConfigurationProperties();
+				assertThat(producerConfigs).containsEntry(CommonClientConfigs.SECURITY_PROTOCOL_CONFIG, "SSL");
+				DefaultKafkaConsumerFactory<?, ?> consumerFactory = context.getBean(DefaultKafkaConsumerFactory.class);
+				Map<String, Object> consumerConfigs = consumerFactory.getConfigurationProperties();
+				assertThat(consumerConfigs).containsEntry(CommonClientConfigs.SECURITY_PROTOCOL_CONFIG, "PLAINTEXT");
+			});
+	}
+
+	@Test
+	void specificAdminSecurityProtocolOverridesCommonSecurityProtocol() {
 		this.contextRunner
 			.withPropertyValues("spring.kafka.security.protocol=SSL", "spring.kafka.admin.security.protocol=PLAINTEXT")
 			.run((context) -> {
@@ -1013,6 +1133,15 @@ class KafkaAutoConfigurationTests {
 		assertThat(RuntimeHintsPredicates.reflection()
 			.onType(SslBundleSslEngineFactory.class)
 			.withMemberCategories(MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS)).accepts(runtimeHints);
+	}
+
+	@Test
+	void shouldConfigureObservationConvention() {
+		KafkaTemplateObservationConvention convention = new DefaultKafkaTemplateObservationConvention();
+		this.contextRunner.withBean(KafkaTemplateObservationConvention.class, () -> convention).run((context) -> {
+			KafkaTemplate<?, ?> template = context.getBean(KafkaTemplate.class);
+			assertThat(template).hasFieldOrPropertyWithValue("observationConvention", convention);
+		});
 	}
 
 	private KafkaConnectionDetails kafkaConnectionDetails() {

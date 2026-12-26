@@ -1,23 +1,14 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.webmvc.actuate.web.mappings;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -102,8 +93,8 @@ public class DispatcherServletsMappingDescriptionProvider implements MappingDesc
 		Map<String, DispatcherServlet> dispatcherServlets = new LinkedHashMap<>();
 		context.getBeansOfType(ServletRegistrationBean.class).values().forEach((registration) -> {
 			Servlet servlet = registration.getServlet();
-			if (servlet instanceof DispatcherServlet && !dispatcherServlets.containsValue(servlet)) {
-				dispatcherServlets.put(registration.getServletName(), (DispatcherServlet) servlet);
+			if (servlet instanceof DispatcherServlet dispatcherServlet && !dispatcherServlets.containsValue(servlet)) {
+				dispatcherServlets.put(registration.getServletName(), dispatcherServlet);
 			}
 		});
 		context.getBeansOfType(DispatcherServlet.class).forEach((name, dispatcherServlet) -> {
@@ -236,20 +227,28 @@ public class DispatcherServletsMappingDescriptionProvider implements MappingDesc
 
 		private final List<DispatcherServletMappingDescription> descriptions = new ArrayList<>();
 
+		private Deque<RequestPredicate> predicates = new ArrayDeque<>();
+
 		@Override
 		public void startNested(RequestPredicate predicate) {
+			this.predicates.addLast(predicate);
 		}
 
 		@Override
 		public void endNested(RequestPredicate predicate) {
+			this.predicates.removeLast();
 		}
 
 		@Override
 		public void route(RequestPredicate predicate, HandlerFunction<?> handlerFunction) {
 			DispatcherServletMappingDetails details = new DispatcherServletMappingDetails();
 			details.setHandlerFunction(new HandlerFunctionDescription(handlerFunction));
-			this.descriptions.add(
-					new DispatcherServletMappingDescription(predicate.toString(), handlerFunction.toString(), details));
+			RequestPredicate reduced = this.predicates.stream()
+				.reduce(RequestPredicate::and)
+				.map((all) -> all.and(predicate))
+				.orElse(predicate);
+			this.descriptions
+				.add(new DispatcherServletMappingDescription(reduced.toString(), handlerFunction.toString(), details));
 		}
 
 		@Override

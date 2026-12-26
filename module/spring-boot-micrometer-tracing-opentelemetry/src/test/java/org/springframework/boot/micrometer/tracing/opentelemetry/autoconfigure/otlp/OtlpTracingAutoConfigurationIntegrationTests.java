@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure.otlp;
@@ -32,7 +21,6 @@ import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 import okio.Buffer;
 import okio.GzipSource;
-import org.assertj.core.api.Assertions;
 import org.eclipse.jetty.http.HttpFields;
 import org.eclipse.jetty.http2.server.HTTP2CServerConnectionFactory;
 import org.eclipse.jetty.io.Content;
@@ -99,13 +87,13 @@ class OtlpTracingAutoConfigurationIntegrationTests {
 				assertThat(context.getBean(OtlpHttpSpanExporter.class).flush())
 					.isSameAs(CompletableResultCode.ofSuccess());
 				RecordedRequest request = this.mockWebServer.takeRequest(10, TimeUnit.SECONDS);
-				Assertions.assertThat(request).isNotNull();
-				Assertions.assertThat(request.getRequestLine()).contains("/v1/traces");
-				Assertions.assertThat(request.getHeader("Content-Type")).isEqualTo("application/x-protobuf");
-				Assertions.assertThat(request.getHeader("custom")).isEqualTo("42");
-				Assertions.assertThat(request.getBodySize()).isPositive();
+				assertThat(request).isNotNull();
+				assertThat(request.getRequestLine()).contains("/v1/traces");
+				assertThat(request.getHeader("Content-Type")).isEqualTo("application/x-protobuf");
+				assertThat(request.getHeader("custom")).isEqualTo("42");
+				assertThat(request.getBodySize()).isPositive();
 				try (Buffer body = request.getBody()) {
-					Assertions.assertThat(body.readString(StandardCharsets.UTF_8)).contains("org.springframework.boot");
+					assertThat(body.readString(StandardCharsets.UTF_8)).contains("org.springframework.boot");
 				}
 			});
 	}
@@ -123,16 +111,50 @@ class OtlpTracingAutoConfigurationIntegrationTests {
 				assertThat(context.getBean(OtlpHttpSpanExporter.class).flush())
 					.isSameAs(CompletableResultCode.ofSuccess());
 				RecordedRequest request = this.mockWebServer.takeRequest(10, TimeUnit.SECONDS);
-				Assertions.assertThat(request).isNotNull();
-				Assertions.assertThat(request.getRequestLine()).contains("/test");
-				Assertions.assertThat(request.getHeader("Content-Type")).isEqualTo("application/x-protobuf");
-				Assertions.assertThat(request.getHeader("Content-Encoding")).isEqualTo("gzip");
-				Assertions.assertThat(request.getBodySize()).isPositive();
+				assertThat(request).isNotNull();
+				assertThat(request.getRequestLine()).contains("/test");
+				assertThat(request.getHeader("Content-Type")).isEqualTo("application/x-protobuf");
+				assertThat(request.getHeader("Content-Encoding")).isEqualTo("gzip");
+				assertThat(request.getBodySize()).isPositive();
 				try (Buffer uncompressed = new Buffer(); Buffer body = request.getBody()) {
 					uncompressed.writeAll(new GzipSource(body));
-					Assertions.assertThat(uncompressed.readString(StandardCharsets.UTF_8))
-						.contains("org.springframework.boot");
+					assertThat(uncompressed.readString(StandardCharsets.UTF_8)).contains("org.springframework.boot");
 				}
+			});
+	}
+
+	@Test
+	void httpSpanExporterFallsBackToCommonCompressionWhenSignalSpecificCompressionIsNotSet() {
+		this.mockWebServer.enqueue(new MockResponse());
+		this.contextRunner
+			.withPropertyValues("management.opentelemetry.otlp.compression=gzip",
+					"management.opentelemetry.tracing.export.otlp.endpoint=http://localhost:%d/test"
+						.formatted(this.mockWebServer.getPort()))
+			.run((context) -> {
+				context.getBean(Tracer.class).nextSpan().name("test").end();
+				assertThat(context.getBean(OtlpHttpSpanExporter.class).flush())
+					.isSameAs(CompletableResultCode.ofSuccess());
+				RecordedRequest request = this.mockWebServer.takeRequest(10, TimeUnit.SECONDS);
+				assertThat(request).isNotNull();
+				assertThat(request.getHeader("Content-Encoding")).isEqualTo("gzip");
+			});
+	}
+
+	@Test
+	void httpSpanExporterSignalSpecificCompressionWinsOverCommonCompression() {
+		this.mockWebServer.enqueue(new MockResponse());
+		this.contextRunner
+			.withPropertyValues("management.opentelemetry.otlp.compression=gzip",
+					"management.opentelemetry.tracing.export.otlp.compression=none",
+					"management.opentelemetry.tracing.export.otlp.endpoint=http://localhost:%d/test"
+						.formatted(this.mockWebServer.getPort()))
+			.run((context) -> {
+				context.getBean(Tracer.class).nextSpan().name("test").end();
+				assertThat(context.getBean(OtlpHttpSpanExporter.class).flush())
+					.isSameAs(CompletableResultCode.ofSuccess());
+				RecordedRequest request = this.mockWebServer.takeRequest(10, TimeUnit.SECONDS);
+				assertThat(request).isNotNull();
+				assertThat(request.getHeader("Content-Encoding")).isNull();
 			});
 	}
 
@@ -150,8 +172,8 @@ class OtlpTracingAutoConfigurationIntegrationTests {
 					.isSameAs(CompletableResultCode.ofSuccess());
 				RecordedGrpcRequest request = this.mockGrpcServer.takeRequest(10, TimeUnit.SECONDS);
 				assertThat(request).isNotNull();
-				Assertions.assertThat(request.headers().get("Content-Type")).isEqualTo("application/grpc");
-				Assertions.assertThat(request.headers().get("custom")).isEqualTo("42");
+				assertThat(request.headers().get("Content-Type")).isEqualTo("application/grpc");
+				assertThat(request.headers().get("custom")).isEqualTo("42");
 				assertThat(request.bodyAsString()).contains("org.springframework.boot");
 			});
 	}

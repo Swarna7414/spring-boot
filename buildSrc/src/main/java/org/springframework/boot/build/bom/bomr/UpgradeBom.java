@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build.bom.bomr;
@@ -27,6 +16,7 @@ import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
 
 import org.springframework.boot.build.bom.BomExtension;
 import org.springframework.boot.build.bom.Library;
+import org.springframework.boot.build.bom.Library.LinkType;
 import org.springframework.boot.build.properties.BuildProperties;
 
 /**
@@ -62,8 +52,12 @@ public abstract class UpgradeBom extends UpgradeDependencies {
 	}
 
 	@Override
-	protected String commitMessage(Upgrade upgrade, int issueNumber) {
-		return issueTitle(upgrade) + "\n\nCloses gh-" + issueNumber;
+	protected String commitMessage(Upgrade upgrade, Integer issueNumber) {
+		String message = issueTitle(upgrade);
+		if (issueNumber != null) {
+			message += "\n\nCloses gh-" + issueNumber;
+		}
+		return message;
 	}
 
 	@Override
@@ -76,15 +70,18 @@ public abstract class UpgradeBom extends UpgradeDependencies {
 		System.out.println();
 		for (Upgrade upgrade : upgrades) {
 			Library library = upgrade.toRelease();
-			String releaseNotes = library.getLinkUrl("releaseNotes");
-			if (releaseNotes != null) {
-				System.out.println("* " + releaseNotes + "[" + library.getNameAndVersion() + "]");
-			}
-			else {
-				System.out.println("* " + library.getNameAndVersion());
-			}
+			String releaseNotesLinkUrl = library.getLinkUrl(LinkType.RELEASE_NOTES);
+			System.out.println("* " + ((releaseNotesLinkUrl != null)
+					? releaseNotesLinkUrl + "[" + library.getNameAndVersion() + "]" : library.getNameAndVersion()));
 		}
 		System.out.println();
+	}
+
+	@Override
+	protected VersionResolver getVersionResolver() {
+		ReleaseTrain releaseTrain = loadReleaseTrain();
+		return (releaseTrain != null) ? (groupId, artifactId, library) -> releaseTrain.getVersions(library)
+				: super.getVersionResolver();
 	}
 
 }

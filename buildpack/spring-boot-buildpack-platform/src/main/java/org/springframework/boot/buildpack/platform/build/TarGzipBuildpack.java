@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.buildpack.platform.build;
@@ -31,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 
 import org.springframework.boot.buildpack.platform.docker.type.Layer;
 import org.springframework.boot.buildpack.platform.io.IOConsumer;
+import org.springframework.util.Assert;
 import org.springframework.util.StreamUtils;
 
 /**
@@ -87,19 +77,23 @@ final class TarGzipBuildpack implements Buildpack {
 	private void copyAndRebaseEntries(OutputStream outputStream) throws IOException {
 		String id = this.coordinates.getSanitizedId();
 		Path basePath = Paths.get("/cnb/buildpacks/", id, this.coordinates.getVersion());
-		try (TarArchiveInputStream tar = new TarArchiveInputStream(
+		try (TarArchiveInputStream tarInputStream = new TarArchiveInputStream(
 				new GzipCompressorInputStream(Files.newInputStream(this.path)));
-				TarArchiveOutputStream output = new TarArchiveOutputStream(outputStream)) {
-			writeBasePathEntries(output, basePath);
-			TarArchiveEntry entry = tar.getNextEntry();
+				TarArchiveOutputStream tarOutputStream = new TarArchiveOutputStream(outputStream)) {
+			writeBasePathEntries(tarOutputStream, basePath);
+			TarArchiveEntry entry = tarInputStream.getNextEntry();
 			while (entry != null) {
-				entry.setName(basePath + "/" + entry.getName());
-				output.putArchiveEntry(entry);
-				StreamUtils.copy(tar, output);
-				output.closeArchiveEntry();
-				entry = tar.getNextEntry();
+				String entryName = entry.getName();
+				Path entryPath = basePath.resolve(entryName);
+				Assert.state(entryPath.toAbsolutePath().normalize().startsWith(basePath.toAbsolutePath()),
+						() -> "Entry '%s' cannot be written outside of '%s'".formatted(entryName, basePath));
+				entry.setName(basePath + "/" + entryName);
+				tarOutputStream.putArchiveEntry(entry);
+				StreamUtils.copy(tarInputStream, tarOutputStream);
+				tarOutputStream.closeArchiveEntry();
+				entry = tarInputStream.getNextEntry();
 			}
-			output.finish();
+			tarOutputStream.finish();
 		}
 	}
 

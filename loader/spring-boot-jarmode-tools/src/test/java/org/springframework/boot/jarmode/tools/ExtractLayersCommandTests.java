@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jarmode.tools;
@@ -69,11 +58,9 @@ class ExtractLayersCommandTests {
 	private static final FileTime LAST_ACCESS_TIME = FileTime.from(NOW.minus(1, ChronoUnit.DAYS));
 
 	@TempDir
-	@SuppressWarnings("NullAway.Init")
 	File temp;
 
 	@Mock
-	@SuppressWarnings("NullAway.Init")
 	private Context context;
 
 	private File jarFile;
@@ -172,6 +159,34 @@ class ExtractLayersCommandTests {
 		assertThatIllegalStateException()
 			.isThrownBy(() -> this.command.run(System.out, Collections.emptyMap(), Collections.emptyList()))
 			.withMessageContaining("Entry 'e/../../e.jar' would be written");
+	}
+
+	@Test
+	void runWithLayerNameThatWouldWriteEntriesOutsideDestinationFails() throws Exception {
+		this.command = new ExtractLayersCommand(this.context, new Layers() {
+
+			@Override
+			public Iterator<String> iterator() {
+				return Arrays.asList("a", "b", "c").iterator();
+			}
+
+			@Override
+			public String getLayer(String entryName) {
+				return "../../outside-layer";
+			}
+
+			@Override
+			public String getApplicationLayerName() {
+				return "application";
+			}
+
+		});
+		this.jarFile = createJarFile("test.jar");
+		given(this.context.getArchiveFile()).willReturn(this.jarFile);
+		given(this.context.getWorkingDir()).willReturn(this.extract);
+		assertThatIllegalStateException()
+			.isThrownBy(() -> this.command.run(System.out, Collections.emptyMap(), Collections.emptyList()))
+			.withMessageContaining("Layer '../../outside-layer' would be written to");
 	}
 
 	private File createJarFile(String name) throws Exception {

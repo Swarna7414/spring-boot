@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build;
@@ -21,6 +10,9 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Map;
 import java.util.jar.Attributes;
@@ -34,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import org.springframework.util.FileCopyUtils;
+import org.springframework.util.FileSystemUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -52,17 +45,27 @@ class ConventionsPluginTests {
 	void setup(@TempDir File projectDir) throws IOException {
 		this.projectDir = projectDir;
 		this.buildFile = new File(this.projectDir, "build.gradle");
+		Files.copy(Path.of("../NOTICE"), this.projectDir.toPath().resolve("NOTICE"));
+		Files.copy(Path.of("../LICENSE"), this.projectDir.toPath().resolve("LICENSE"));
+		FileSystemUtils.copyRecursively(Path.of("../.build"), this.projectDir.toPath().resolve(".build"));
 		File settingsFile = new File(this.projectDir, "settings.gradle");
 		try (PrintWriter out = new PrintWriter(new FileWriter(settingsFile))) {
 			out.println("plugins {");
 			out.println("    id 'com.gradle.develocity'");
 			out.println("}");
 			out.println("include ':platform:spring-boot-internal-dependencies'");
+			out.println("include ':platform:spring-boot-dependencies'");
 		}
 		File internalDependencies = new File(this.projectDir,
 				"platform/spring-boot-internal-dependencies/build.gradle");
-		internalDependencies.getParentFile().mkdirs();
-		try (PrintWriter out = new PrintWriter(new FileWriter(internalDependencies))) {
+		writePlatform(internalDependencies);
+		File dependencies = new File(this.projectDir, "platform/spring-boot-dependencies/build.gradle");
+		writePlatform(dependencies);
+	}
+
+	private void writePlatform(File platform) throws IOException {
+		platform.getParentFile().mkdirs();
+		try (PrintWriter out = new PrintWriter(new FileWriter(platform))) {
 			out.println("plugins {");
 			out.println("    id 'java-platform'");
 			out.println("}");
@@ -87,8 +90,43 @@ class ConventionsPluginTests {
 		File file = new File(this.projectDir, "/build/libs/test.jar");
 		assertThat(file).exists();
 		try (JarFile jar = new JarFile(file)) {
-			assertThatLicenseIsPresent(jar);
-			assertThatNoticeIsPresent(jar);
+			assertThatOssLicenseIsPresent(jar);
+			assertThatOssNoticeIsPresent(jar);
+			Attributes mainAttributes = jar.getManifest().getMainAttributes();
+			assertThat(mainAttributes.getValue("Implementation-Title"))
+				.isEqualTo("Test project for manifest customization");
+			assertThat(mainAttributes.getValue("Automatic-Module-Name"))
+				.isEqualTo(this.projectDir.getName().replace("-", "."));
+			assertThat(mainAttributes.getValue("Implementation-Version")).isEqualTo("1.2.3");
+			assertThat(mainAttributes.getValue("Built-By")).isEqualTo("Spring");
+			assertThat(mainAttributes.getValue("Build-Jdk-Spec")).isEqualTo("17");
+		}
+	}
+
+	@Test
+	void whenCommericalJarIncludesCommercialLegalFiles() throws IOException {
+		try (PrintWriter out = new PrintWriter(new FileWriter(this.buildFile))) {
+			out.println("plugins {");
+			out.println("    id 'java'");
+			out.println("    id 'org.springframework.boot.conventions'");
+			out.println("}");
+			out.println("version = '1.2.3'");
+			out.println("java {");
+			out.println("    sourceCompatibility = '17'");
+			out.println("}");
+			out.println("description 'Test project for manifest customization'");
+			out.println("jar.archiveFileName = 'test.jar'");
+		}
+		Files.writeString(this.projectDir.toPath().resolve("gradle.properties"), """
+				spring.build-type=commercial
+				""", StandardCharsets.UTF_8);
+		BuildResult runGradle = runGradle("jar");
+		System.out.println(runGradle.getOutput());
+		File file = new File(this.projectDir, "/build/libs/test.jar");
+		assertThat(file).exists();
+		try (JarFile jar = new JarFile(file)) {
+			assertThatCommercialLicenseIsPresent(jar);
+			assertThatCommercialNoticeIsPresent(jar);
 			Attributes mainAttributes = jar.getManifest().getMainAttributes();
 			assertThat(mainAttributes.getValue("Implementation-Title"))
 				.isEqualTo("Test project for manifest customization");
@@ -118,8 +156,8 @@ class ConventionsPluginTests {
 		File file = new File(this.projectDir, "/build/libs/" + this.projectDir.getName() + "-1.2.3-sources.jar");
 		assertThat(file).exists();
 		try (JarFile jar = new JarFile(file)) {
-			assertThatLicenseIsPresent(jar);
-			assertThatNoticeIsPresent(jar);
+			assertThatOssLicenseIsPresent(jar);
+			assertThatOssNoticeIsPresent(jar);
 			Attributes mainAttributes = jar.getManifest().getMainAttributes();
 			assertThat(mainAttributes.getValue("Implementation-Title"))
 				.isEqualTo("Source for " + this.projectDir.getName());
@@ -149,8 +187,8 @@ class ConventionsPluginTests {
 		File file = new File(this.projectDir, "/build/libs/" + this.projectDir.getName() + "-1.2.3-javadoc.jar");
 		assertThat(file).exists();
 		try (JarFile jar = new JarFile(file)) {
-			assertThatLicenseIsPresent(jar);
-			assertThatNoticeIsPresent(jar);
+			assertThatOssLicenseIsPresent(jar);
+			assertThatOssNoticeIsPresent(jar);
 			Attributes mainAttributes = jar.getManifest().getMainAttributes();
 			assertThat(mainAttributes.getValue("Implementation-Title"))
 				.isEqualTo("Javadoc for " + this.projectDir.getName());
@@ -162,17 +200,49 @@ class ConventionsPluginTests {
 		}
 	}
 
-	private void assertThatLicenseIsPresent(JarFile jar) {
-		JarEntry license = jar.getJarEntry("META-INF/LICENSE.txt");
+	private void assertThatOssLicenseIsPresent(JarFile jar) throws IOException {
+		JarEntry license = jar.getJarEntry("META-INF/LICENSE");
 		assertThat(license).isNotNull();
+		String licenseContent = FileCopyUtils.copyToString(new InputStreamReader(jar.getInputStream(license)));
+		assertThat(licenseContent).contains("Apache License").contains("Version 2.0").contains("WITHOUT WARRANTIES");
 	}
 
-	private void assertThatNoticeIsPresent(JarFile jar) throws IOException {
-		JarEntry notice = jar.getJarEntry("META-INF/NOTICE.txt");
+	private void assertThatOssNoticeIsPresent(JarFile jar) throws IOException {
+		JarEntry notice = jar.getJarEntry("META-INF/NOTICE");
 		assertThat(notice).isNotNull();
 		String noticeContent = FileCopyUtils.copyToString(new InputStreamReader(jar.getInputStream(notice)));
-		// Test that variables were replaced
-		assertThat(noticeContent).doesNotContain("${");
+		assertThat(noticeContent).startsWith("""
+				Copyright 2012-present the original author or authors.
+
+				This product includes software developed by the Spring project
+				(https://spring.io/).
+
+				This product includes the following third-party components, which are
+				""".replaceAll("\r\n", "\n"));
+	}
+
+	private void assertThatCommercialLicenseIsPresent(JarFile jar) throws IOException {
+		JarEntry license = jar.getJarEntry("META-INF/LICENSE");
+		assertThat(license).isNotNull();
+		String licenseContent = FileCopyUtils.copyToString(new InputStreamReader(jar.getInputStream(license)));
+		assertThat(licenseContent).startsWith("Foundation Agreement")
+			.contains("Regional Broadcom Entity")
+			.contains("Upon request by Customer or Broadcom");
+	}
+
+	private void assertThatCommercialNoticeIsPresent(JarFile jar) throws IOException {
+		JarEntry notice = jar.getJarEntry("META-INF/NOTICE");
+		assertThat(notice).isNotNull();
+		String noticeContent = FileCopyUtils.copyToString(new InputStreamReader(jar.getInputStream(notice)));
+		assertThat(noticeContent).startsWith("""
+				Copyright 2012-present Broadcom Inc. and/or its subsidiaries. All Rights Reserved.
+
+				This product is derived from open-source software developed by
+				the Spring project (https://spring.io/).
+				Copyright 2012-present the original author or authors.
+
+				This product includes the following third-party components, which are
+				""".replaceAll("\r\n", "\n"));
 	}
 
 	@Test
@@ -185,7 +255,7 @@ class ConventionsPluginTests {
 			out.println("description 'Test'");
 			out.println("task retryConfig {");
 			out.println("    doLast {");
-			out.println("        test.retry {");
+			out.println("        test.develocity.testRetry {");
 			out.println("            println \"maxRetries: ${maxRetries.get()}\"");
 			out.println("            println \"failOnPassedAfterRetry: ${failOnPassedAfterRetry.get()}\"");
 			out.println("        }");
@@ -207,7 +277,7 @@ class ConventionsPluginTests {
 			out.println("description 'Test'");
 			out.println("task retryConfig {");
 			out.println("    doLast {");
-			out.println("        test.retry {");
+			out.println("        test.develocity.testRetry {");
 			out.println("            println \"maxRetries: ${maxRetries.get()}\"");
 			out.println("            println \"failOnPassedAfterRetry: ${failOnPassedAfterRetry.get()}\"");
 			out.println("        }");

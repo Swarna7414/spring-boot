@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.logging.logback;
@@ -26,7 +15,6 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
-import java.util.stream.Stream;
 
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.encoder.PatternLayoutEncoder;
@@ -50,10 +38,9 @@ import org.slf4j.LoggerFactory;
 
 import org.springframework.aot.generate.GeneratedFiles.Kind;
 import org.springframework.aot.generate.InMemoryGeneratedFiles;
-import org.springframework.aot.hint.JavaSerializationHint;
 import org.springframework.aot.hint.MemberCategory;
+import org.springframework.aot.hint.ReflectionHints;
 import org.springframework.aot.hint.RuntimeHints;
-import org.springframework.aot.hint.SerializationHints;
 import org.springframework.aot.hint.TypeHint;
 import org.springframework.aot.hint.TypeReference;
 import org.springframework.aot.hint.predicate.RuntimeHintsPredicates;
@@ -89,12 +76,11 @@ class LogbackConfigurationAotContributionTests {
 		InMemoryGeneratedFiles generatedFiles = generationContext.getGeneratedFiles();
 		assertThat(generatedFiles).has(resource("META-INF/spring/logback-model"));
 		assertThat(generatedFiles).has(resource("META-INF/spring/logback-pattern-rules"));
-		SerializationHints serializationHints = generationContext.getRuntimeHints().serialization();
-		assertThat(serializationHints.javaSerializationHints()
-			.map(JavaSerializationHint::getType)
-			.map(TypeReference::getName))
-			.containsExactlyInAnyOrder(namesOf(Model.class, ArrayList.class, Boolean.class, Integer.class));
-		assertThat(generationContext.getRuntimeHints().reflection().typeHints()).isEmpty();
+		ReflectionHints reflectionHints = generationContext.getRuntimeHints().reflection();
+		assertThat(reflectionHints.typeHints().map(TypeHint::getType)).containsExactlyInAnyOrderElementsOf(
+				TypeReference.listOf(Model.class, ArrayList.class, Boolean.class, Integer.class));
+		assertThat(reflectionHints.typeHints().map(TypeHint::hasJavaSerialization).distinct()).singleElement()
+			.isEqualTo(true);
 		InputStreamSource generatedFile = generatedFiles.getGeneratedFile(Kind.RESOURCE,
 				"META-INF/spring/logback-pattern-rules");
 		assertThat(generatedFile).isNotNull();
@@ -111,12 +97,11 @@ class LogbackConfigurationAotContributionTests {
 		InMemoryGeneratedFiles generatedFiles = generationContext.getGeneratedFiles();
 		assertThat(generatedFiles).has(resource("META-INF/spring/logback-model"));
 		assertThat(generatedFiles).has(resource("META-INF/spring/logback-pattern-rules"));
-		SerializationHints serializationHints = generationContext.getRuntimeHints().serialization();
-		assertThat(serializationHints.javaSerializationHints()
-			.map(JavaSerializationHint::getType)
-			.map(TypeReference::getName))
-			.containsExactlyInAnyOrder(namesOf(Model.class, ArrayList.class, Boolean.class, Integer.class));
-		assertThat(generationContext.getRuntimeHints().reflection().typeHints()).isEmpty();
+		ReflectionHints reflectionHints = generationContext.getRuntimeHints().reflection();
+		assertThat(reflectionHints.typeHints().map(TypeHint::getType)).containsExactlyInAnyOrderElementsOf(
+				TypeReference.listOf(Model.class, ArrayList.class, Boolean.class, Integer.class));
+		assertThat(reflectionHints.typeHints().map(TypeHint::hasJavaSerialization).distinct()).singleElement()
+			.isEqualTo(true);
 		InputStreamSource generatedFile = generatedFiles.getGeneratedFile(Kind.RESOURCE,
 				"META-INF/spring/logback-pattern-rules");
 		assertThat(generatedFile).isNotNull();
@@ -328,10 +313,6 @@ class LogbackConfigurationAotContributionTests {
 		LogbackConfigurationAotContribution contribution = (LogbackConfigurationAotContribution) context
 			.getObject(BeanFactoryInitializationAotContribution.class.getName());
 		contribution.applyTo(generationContext, mock(BeanFactoryInitializationCode.class));
-	}
-
-	private String[] namesOf(Class<?>... types) {
-		return Stream.of(types).map(Class::getName).toArray(String[]::new);
 	}
 
 	private void withSystemProperty(String name, String value, Runnable action) {

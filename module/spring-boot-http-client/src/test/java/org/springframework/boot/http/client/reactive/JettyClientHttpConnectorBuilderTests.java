@@ -1,34 +1,25 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.http.client.reactive;
-
-import java.time.Duration;
 
 import org.eclipse.jetty.client.HttpClient;
 import org.eclipse.jetty.client.HttpClientTransport;
 import org.eclipse.jetty.client.transport.HttpClientTransportOverHTTP;
 import org.eclipse.jetty.io.ClientConnector;
+import org.eclipse.jetty.util.SocketAddressResolver;
 import org.junit.jupiter.api.Test;
 
+import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.boot.http.client.InetAddressFilter;
 import org.springframework.boot.http.client.JettyHttpClientBuilder;
 import org.springframework.http.client.reactive.JettyClientHttpConnector;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 /**
  * Tests for {@link JettyClientHttpConnectorBuilder} and {@link JettyHttpClientBuilder}.
@@ -76,6 +67,26 @@ class JettyClientHttpConnectorBuilderTests extends AbstractClientHttpConnectorBu
 			.isInstanceOf(TestHttpClientTransport.class);
 	}
 
+	@Test
+	void withSocketAddressResolver() {
+		SocketAddressResolver socketAddressResolver = mock();
+		JettyClientHttpConnector connector = ClientHttpConnectorBuilder.jetty()
+			.withSocketAddressResolver(socketAddressResolver)
+			.build();
+		assertThat(connector).extracting("httpClient.resolver").isSameAs(socketAddressResolver);
+	}
+
+	@Test
+	void withSocketAddressResolverWhenHasInetAddressMatcher() {
+		SocketAddressResolver socketAddressResolver = mock();
+		JettyClientHttpConnector connector = ClientHttpConnectorBuilder.jetty()
+			.withSocketAddressResolver(socketAddressResolver)
+			.build(HttpClientSettings.defaults().withInetAddressFilter(InetAddressFilter.externalAddresses()));
+		assertThat(connector).extracting("httpClient.resolver")
+			.matches((resolver) -> resolver.getClass().getName().contains("JettyFiltered"));
+		assertThat(connector).extracting("httpClient.resolver.delegate").isSameAs(socketAddressResolver);
+	}
+
 	@Override
 	protected long connectTimeout(JettyClientHttpConnector connector) {
 		HttpClient httpClient = (HttpClient) ReflectionTestUtils.getField(connector, "httpClient");
@@ -87,9 +98,10 @@ class JettyClientHttpConnectorBuilderTests extends AbstractClientHttpConnectorBu
 	protected long readTimeout(JettyClientHttpConnector connector) {
 		HttpClient httpClient = (HttpClient) ReflectionTestUtils.getField(connector, "httpClient");
 		assertThat(httpClient).isNotNull();
-		Object field = ReflectionTestUtils.getField(httpClient, "readTimeout");
-		assertThat(field).isNotNull();
-		return ((Duration) field).toMillis();
+		HttpClientSettings settings = (HttpClientSettings) ReflectionTestUtils.getField(httpClient, "settings");
+		assertThat(settings).isNotNull();
+		assertThat(settings.readTimeout()).isNotNull();
+		return settings.readTimeout().toMillis();
 	}
 
 	static class TestHttpClientTransport extends HttpClientTransportOverHTTP {

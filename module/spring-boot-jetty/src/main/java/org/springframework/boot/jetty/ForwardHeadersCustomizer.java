@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jetty;
@@ -22,6 +11,10 @@ import org.eclipse.jetty.server.ForwardedRequestCustomizer;
 import org.eclipse.jetty.server.HttpConfiguration;
 import org.eclipse.jetty.server.Server;
 
+import org.springframework.boot.web.server.ForwardedRequestHeaders;
+import org.springframework.boot.web.server.ForwardedRequestHeaders.Naming;
+import org.springframework.util.Assert;
+
 /**
  * {@link JettyServerCustomizer} to add {@link ForwardedRequestCustomizer}.
  *
@@ -30,16 +23,45 @@ import org.eclipse.jetty.server.Server;
  */
 public class ForwardHeadersCustomizer implements JettyServerCustomizer {
 
+	private final ForwardedRequestHeaders forwardedHeaders;
+
+	/**
+	 * Create a new customizer instance with "X-Forwarded-*" support.
+	 * @deprecated since 4.2.0 for removal in 4.4.0 in favor of
+	 * {@link #ForwardHeadersCustomizer(ForwardedRequestHeaders)}
+	 */
+	@Deprecated(since = "4.2.0", forRemoval = true)
+	public ForwardHeadersCustomizer() {
+		this(ForwardedRequestHeaders.X_FORWARDED_WITHOUT_PREFIX);
+	}
+
+	/**
+	 * Create a new customizer instance.
+	 * @param forwardedRequestHeaders the forward request headers configuration
+	 * @since 4.2.0
+	 */
+	public ForwardHeadersCustomizer(ForwardedRequestHeaders forwardedRequestHeaders) {
+		Assert.notNull(forwardedRequestHeaders, "'forwardedRequestHeaders' must not be null");
+		Assert.state(!forwardedRequestHeaders.usePrefix(), "Jetty does not support the 'prefix' forwarded header");
+		this.forwardedHeaders = forwardedRequestHeaders;
+	}
+
 	@Override
 	public void customize(Server server) {
-		ForwardedRequestCustomizer customizer = new ForwardedRequestCustomizer();
+		ForwardedRequestCustomizer requestCustomizer = createRequestCustomizer();
 		for (Connector connector : server.getConnectors()) {
 			for (ConnectionFactory connectionFactory : connector.getConnectionFactories()) {
 				if (connectionFactory instanceof HttpConfiguration.ConnectionFactory jettyConnectionFactory) {
-					jettyConnectionFactory.getHttpConfiguration().addCustomizer(customizer);
+					jettyConnectionFactory.getHttpConfiguration().addCustomizer(requestCustomizer);
 				}
 			}
 		}
+	}
+
+	private ForwardedRequestCustomizer createRequestCustomizer() {
+		ForwardedRequestCustomizer customizer = new ForwardedRequestCustomizer();
+		customizer.setForwardedOnly(this.forwardedHeaders.naming() == Naming.RFC_7239);
+		return customizer;
 	}
 
 }

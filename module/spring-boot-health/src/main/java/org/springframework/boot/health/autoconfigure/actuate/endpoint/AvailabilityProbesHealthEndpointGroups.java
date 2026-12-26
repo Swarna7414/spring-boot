@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.health.autoconfigure.actuate.endpoint;
@@ -42,22 +31,27 @@ import org.springframework.util.Assert;
  * @author Phillip Webb
  * @author Brian Clozel
  * @author Madhura Bhave
+ * @author Taejin Han
  */
 class AvailabilityProbesHealthEndpointGroups implements HealthEndpointGroups, AdditionalPathsMapper {
-
-	private final HealthEndpointGroups groups;
-
-	private final Map<String, HealthEndpointGroup> probeGroups;
-
-	private final Set<String> names;
 
 	private static final String LIVENESS = "liveness";
 
 	private static final String READINESS = "readiness";
 
-	AvailabilityProbesHealthEndpointGroups(HealthEndpointGroups groups, boolean addAdditionalPaths) {
+	private final HealthEndpointGroups groups;
+
+	private final HealthEndpointProperties properties;
+
+	private final Map<String, HealthEndpointGroup> probeGroups;
+
+	private final Set<String> names;
+
+	AvailabilityProbesHealthEndpointGroups(HealthEndpointGroups groups, boolean addAdditionalPaths,
+			HealthEndpointProperties properties) {
 		Assert.notNull(groups, "'groups' must not be null");
 		this.groups = groups;
+		this.properties = properties;
 		this.probeGroups = createProbeGroups(addAdditionalPaths);
 		Set<String> names = new LinkedHashSet<>(groups.getNames());
 		names.addAll(this.probeGroups.keySet());
@@ -75,11 +69,26 @@ class AvailabilityProbesHealthEndpointGroups implements HealthEndpointGroups, Ad
 			String members) {
 		HealthEndpointGroup group = this.groups.get(name);
 		if (group != null) {
-			return determineAdditionalPathForExistingGroup(addAdditionalPath, path, group);
+			if (hasExplicitMembership(name)) {
+				return determineAdditionalPathForExistingGroup(addAdditionalPath, path, group);
+			}
+			return retainProbeDefaultsForExistingGroup(addAdditionalPath, path, group, members);
 		}
 		AdditionalHealthEndpointPath additionalPath = (!addAdditionalPath) ? null
 				: AdditionalHealthEndpointPath.of(WebServerNamespace.SERVER, path);
 		return new AvailabilityProbesHealthEndpointGroup(additionalPath, members);
+	}
+
+	private boolean hasExplicitMembership(String name) {
+		HealthEndpointProperties.Group group = this.properties.getGroup().get(name);
+		return group != null && (group.getInclude() != null || group.getExclude() != null);
+	}
+
+	private HealthEndpointGroup retainProbeDefaultsForExistingGroup(boolean addAdditionalPath, String path,
+			HealthEndpointGroup group, String members) {
+		AdditionalHealthEndpointPath additionalPath = (addAdditionalPath && group.getAdditionalPath() == null)
+				? AdditionalHealthEndpointPath.of(WebServerNamespace.SERVER, path) : null;
+		return new DelegatingAvailabilityProbesHealthEndpointGroup(group, additionalPath, Set.of(members));
 	}
 
 	private HealthEndpointGroup determineAdditionalPathForExistingGroup(boolean addAdditionalPath, String path,
@@ -87,7 +96,7 @@ class AvailabilityProbesHealthEndpointGroups implements HealthEndpointGroups, Ad
 		if (addAdditionalPath && group.getAdditionalPath() == null) {
 			AdditionalHealthEndpointPath additionalPath = AdditionalHealthEndpointPath.of(WebServerNamespace.SERVER,
 					path);
-			return new DelegatingAvailabilityProbesHealthEndpointGroup(group, additionalPath);
+			return new DelegatingAvailabilityProbesHealthEndpointGroup(group, additionalPath, null);
 		}
 		return group;
 	}

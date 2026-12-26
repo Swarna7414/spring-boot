@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.configurationmetadata.changelog;
@@ -68,6 +57,8 @@ class ChangelogWriter implements AutoCloseable {
 		String newVersionNumber = changelog.newVersionNumber();
 		Map<DifferenceType, List<Difference>> differencesByType = collateByType(changelog);
 		write("Configuration property changes between `%s` and `%s`%n", oldVersionNumber, newVersionNumber);
+		write("%n%n%n== Default Changed in %s%n%n", newVersionNumber);
+		writeDefaultChanged(differencesByType.get(DifferenceType.DEFAULT_CHANGED));
 		write("%n%n%n== Deprecated in %s%n%n", newVersionNumber);
 		writeDeprecated(differencesByType.get(DifferenceType.DEPRECATED));
 		write("%n%n%n== Added in %s%n%n", newVersionNumber);
@@ -96,6 +87,17 @@ class ChangelogWriter implements AutoCloseable {
 
 	private void writeDeprecated(Difference difference) {
 		writeDeprecatedPropertyRow(difference.newProperty());
+	}
+
+	private void writeDefaultChanged(List<Difference> differences) {
+		List<Difference> rows = sortProperties(differences, Difference::newProperty);
+		writeTable("| Key | Old Default | New Default", rows, this::writeDefaultChanged);
+	}
+
+	private void writeDefaultChanged(Difference difference) {
+		writeCell(monospace(difference.newProperty().getId()));
+		writeCell(monospace(asString(difference.oldProperty().getDefaultValue())));
+		writeCell(monospace(asString(difference.newProperty().getDefaultValue())));
 	}
 
 	private void writeAdded(List<Difference> differences) {
@@ -207,7 +209,7 @@ class ChangelogWriter implements AutoCloseable {
 	}
 
 	private String escapeForTableCell(String content) {
-		return content.replace("|", "\\|");
+		return content.replace("|", "\\|").replace("%", "%%");
 	}
 
 	private void write(String format, Object... args) {

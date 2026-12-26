@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.actuate.docs.quartz;
@@ -167,7 +156,7 @@ class QuartzEndpointDocumentationTests extends MockMvcEndpointDocumentationTests
 	private static final List<FieldDescriptor> customTriggerSummary = List
 		.of(fieldWithPath("trigger").description("A toString representation of the custom trigger instance."));
 
-	private static final FieldDescriptor[] commonCronDetails = new FieldDescriptor[] {
+	private static final FieldDescriptor[] commonCronDetails = {
 			fieldWithPath("group").description("Name of the group."),
 			fieldWithPath("name").description("Name of the trigger."),
 			fieldWithPath("description").description("Description of the trigger, if any."),
@@ -402,7 +391,7 @@ class QuartzEndpointDocumentationTests extends MockMvcEndpointDocumentationTests
 			.uri("/actuator/quartz/jobs/samples/jobOne"))
 			.hasStatusOk()
 			.apply(document("quartz/trigger-job", preprocessRequest(), preprocessResponse(prettyPrint()),
-					requestFields(fieldWithPath("state").description("The desired state of the job.")),
+					requestFields(fieldWithPath("state").description("Desired state of the job. Must be `running`.")),
 					responseFields(fieldWithPath("group").description("Name of the group."),
 							fieldWithPath("name").description("Name of the job."),
 							fieldWithPath("className").description("Fully qualified name of the job implementation."),

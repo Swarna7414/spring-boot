@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.gradle.tasks.bundling;
@@ -46,12 +35,13 @@ import org.jspecify.annotations.Nullable;
  * @author Andy Wilkinson
  * @author Phillip Webb
  * @author Scott Frederick
+ * @author Wan bin yu
  * @see BootJar
  * @see BootWar
  */
 class BootArchiveSupport {
 
-	private static final byte[] ZIP_FILE_HEADER = new byte[] { 'P', 'K', 3, 4 };
+	private static final byte[] ZIP_FILE_HEADER = { 'P', 'K', 3, 4 };
 
 	private static final String UNSPECIFIED_VERSION = "unspecified";
 
@@ -81,17 +71,21 @@ class BootArchiveSupport {
 		this.librarySpec = librarySpec;
 		this.compressionResolver = compressionResolver;
 		this.requiresUnpack.include(Specs.satisfyNone());
+		this.exclusions.exclude("**/META-INF/additional-spring-configuration-metadata.json");
 	}
 
 	void configureManifest(Manifest manifest, String mainClass, String classes, String lib,
-			@Nullable String classPathIndex, @Nullable String layersIndex, String jdkVersion,
-			String implementationTitle, @Nullable Object implementationVersion) {
+			@Nullable String libProvided, @Nullable String classPathIndex, @Nullable String layersIndex,
+			String jdkVersion, String implementationTitle, @Nullable Object implementationVersion) {
 		Attributes attributes = manifest.getAttributes();
 		attributes.putIfAbsent("Main-Class", this.loaderMainClass);
 		attributes.putIfAbsent("Start-Class", mainClass);
 		attributes.computeIfAbsent("Spring-Boot-Version", (name) -> determineSpringBootVersion());
 		attributes.putIfAbsent("Spring-Boot-Classes", classes);
 		attributes.putIfAbsent("Spring-Boot-Lib", lib);
+		if (libProvided != null) {
+			attributes.putIfAbsent("Spring-Boot-Lib-Provided", libProvided);
+		}
 		if (classPathIndex != null) {
 			attributes.putIfAbsent("Spring-Boot-Classpath-Index", classPathIndex);
 		}

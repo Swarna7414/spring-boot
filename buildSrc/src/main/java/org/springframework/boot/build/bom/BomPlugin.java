@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build.bom;
@@ -26,6 +15,7 @@ import groovy.util.Node;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.plugins.JavaPlatformExtension;
 import org.gradle.api.plugins.JavaPlatformPlugin;
 import org.gradle.api.plugins.PluginContainer;
@@ -34,11 +24,12 @@ import org.gradle.api.publish.maven.MavenPom;
 import org.gradle.api.publish.maven.MavenPublication;
 import org.gradle.api.tasks.TaskProvider;
 
-import org.springframework.boot.build.MavenRepositoryPlugin;
 import org.springframework.boot.build.bom.Library.Group;
 import org.springframework.boot.build.bom.Library.Module;
 import org.springframework.boot.build.bom.bomr.MoveToSnapshots;
 import org.springframework.boot.build.bom.bomr.UpgradeBom;
+import org.springframework.boot.build.maven.repository.ConsumableMavenPublicationPlugin;
+import org.springframework.boot.build.maven.repository.OfflineMavenRepositoryPlugin;
 
 /**
  * {@link Plugin} for defining a bom. Dependencies are added as constraints in the
@@ -54,7 +45,8 @@ public class BomPlugin implements Plugin<Project> {
 	@Override
 	public void apply(Project project) {
 		PluginContainer plugins = project.getPlugins();
-		plugins.apply(MavenRepositoryPlugin.class);
+		plugins.apply(ConsumableMavenPublicationPlugin.class);
+		plugins.apply(OfflineMavenRepositoryPlugin.class);
 		plugins.apply(JavaPlatformPlugin.class);
 		JavaPlatformExtension javaPlatform = project.getExtensions().getByType(JavaPlatformExtension.class);
 		javaPlatform.allowDependencies();
@@ -63,17 +55,22 @@ public class BomPlugin implements Plugin<Project> {
 		TaskProvider<CreateResolvedBom> createResolvedBom = project.getTasks()
 			.register("createResolvedBom", CreateResolvedBom.class, bom);
 		TaskProvider<CheckBom> checkBom = project.getTasks().register("bomrCheck", CheckBom.class, bom);
-		checkBom.configure(
-				(task) -> task.getResolvedBomFile().set(createResolvedBom.flatMap(CreateResolvedBom::getOutputFile)));
+		checkBom.configure((task) -> setResolvedBom(task.getResolvedBomFile(), createResolvedBom));
+		TaskProvider<CheckLinks> checkLinks = project.getTasks().register("checkLinks", CheckLinks.class, bom);
+		checkLinks.configure((task) -> setResolvedBom(task.getResolvedBomFile(), createResolvedBom));
+		Configuration resolvedBom = project.getConfigurations().create("resolvedBom");
 		project.getTasks().named("check").configure((check) -> check.dependsOn(checkBom));
 		project.getTasks().register("bomrUpgrade", UpgradeBom.class, bom);
 		project.getTasks().register("moveToSnapshots", MoveToSnapshots.class, bom);
-		project.getTasks().register("checkLinks", CheckLinks.class, bom);
-		Configuration resolvedBomConfiguration = project.getConfigurations().create("resolvedBom");
 		project.getArtifacts()
-			.add(resolvedBomConfiguration.getName(), createResolvedBom.map(CreateResolvedBom::getOutputFile),
+			.add(resolvedBom.getName(), createResolvedBom.map(CreateResolvedBom::getOutputFile),
 					(artifact) -> artifact.builtBy(createResolvedBom));
 		new PublishingCustomizer(project, bom).customize();
+	}
+
+	private void setResolvedBom(RegularFileProperty resolvedBomFile,
+			TaskProvider<CreateResolvedBom> createResolvedBom) {
+		resolvedBomFile.set(createResolvedBom.flatMap(CreateResolvedBom::getOutputFile));
 	}
 
 	private void createApiEnforcedConfiguration(Project project) {
@@ -81,7 +78,6 @@ public class BomPlugin implements Plugin<Project> {
 			.create(API_ENFORCED_CONFIGURATION_NAME, (configuration) -> {
 				configuration.setCanBeConsumed(false);
 				configuration.setCanBeResolved(false);
-				configuration.setVisible(false);
 			});
 		project.getConfigurations()
 			.getByName(JavaPlatformPlugin.ENFORCED_API_ELEMENTS_CONFIGURATION_NAME)
@@ -254,7 +250,7 @@ public class BomPlugin implements Plugin<Project> {
 						plugin.appendNode("artifactId", pluginName);
 						String versionProperty = library.getVersionProperty();
 						String value = (versionProperty != null) ? "${" + versionProperty + "}"
-								: library.getVersion().getVersion().toString();
+								: library.getVersion().toString();
 						plugin.appendNode("version", value);
 					}
 				}

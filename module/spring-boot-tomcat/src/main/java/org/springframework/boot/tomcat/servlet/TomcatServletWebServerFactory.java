@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.tomcat.servlet;
@@ -161,12 +150,32 @@ public class TomcatServletWebServerFactory extends TomcatWebServerFactory
 
 	@Override
 	public WebServer getWebServer(ServletContextInitializer... initializers) {
-		Tomcat tomcat = createTomcat();
-		prepareContext(tomcat.getHost(), initializers);
+		TempDirs tempDirs = new TempDirs(getPort());
+		Tomcat tomcat = createTomcat(tempDirs);
+		prepareContext(tomcat.getHost(), initializers, tempDirs);
 		return getTomcatWebServer(tomcat);
 	}
 
+	/**
+	 * Prepares the context.
+	 * @param host the host
+	 * @param initializers the servlet context initializers
+	 * @deprecated since 4.1.0 for removal in 4.3.0 in favor of
+	 * {@link #prepareContext(Host, ServletContextInitializer[], TempDirs)}
+	 */
+	@Deprecated(forRemoval = true, since = "4.1.0")
 	protected void prepareContext(Host host, ServletContextInitializer[] initializers) {
+		prepareContext(host, initializers, new TempDirs(getPort()));
+	}
+
+	/**
+	 * Prepares the context.
+	 * @param host the host
+	 * @param initializers the servlet context initializers
+	 * @param tempDirs to manage temporary directories
+	 * @since 4.1.0
+	 */
+	protected void prepareContext(Host host, ServletContextInitializer[] initializers, TempDirs tempDirs) {
 		DocumentRoot documentRoot = new DocumentRoot(logger);
 		documentRoot.setDirectory(this.settings.getDocumentRoot());
 		File documentRootFile = documentRoot.getValidDirectory();
@@ -179,7 +188,8 @@ public class TomcatServletWebServerFactory extends TomcatWebServerFactory
 		context.setName(contextPath);
 		context.setDisplayName(this.settings.getDisplayName());
 		context.setPath(contextPath);
-		File docBase = (documentRootFile != null) ? documentRootFile : createTempDir("tomcat-docbase");
+		File docBase = (documentRootFile != null) ? documentRootFile
+				: tempDirs.createTempDir("tomcat-docbase").toFile();
 		context.setDocBase(docBase.getAbsolutePath());
 		context.addLifecycleListener(new FixContextListener());
 		ClassLoader parentClassLoader = (this.resourceLoader != null) ? this.resourceLoader.getClassLoader()
@@ -255,7 +265,7 @@ public class TomcatServletWebServerFactory extends TomcatWebServerFactory
 		// Otherwise the default location of a Spring DispatcherServlet cannot be set
 		defaultServlet.setOverridable(true);
 		context.addChild(defaultServlet);
-		context.addServletMappingDecoded("/", "default");
+		context.addServletMapping("/", "default");
 	}
 
 	private void addJspServlet(Context context) {
@@ -266,8 +276,8 @@ public class TomcatServletWebServerFactory extends TomcatWebServerFactory
 		this.settings.getJsp().getInitParameters().forEach(jspServlet::addInitParameter);
 		jspServlet.setLoadOnStartup(3);
 		context.addChild(jspServlet);
-		context.addServletMappingDecoded("*.jsp", "jsp");
-		context.addServletMappingDecoded("*.jspx", "jsp");
+		context.addServletMapping("*.jsp", "jsp");
+		context.addServletMapping("*.jspx", "jsp");
 	}
 
 	private void addJasperInitializer(TomcatEmbeddedContext context) {

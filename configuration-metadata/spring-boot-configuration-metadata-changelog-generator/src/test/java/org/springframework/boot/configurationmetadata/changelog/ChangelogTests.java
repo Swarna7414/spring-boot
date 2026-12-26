@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.configurationmetadata.changelog;
@@ -39,7 +28,7 @@ class ChangelogTests {
 		assertThat(differences).isNotNull();
 		assertThat(differences.oldVersionNumber()).isEqualTo("1.0");
 		assertThat(differences.newVersionNumber()).isEqualTo("2.0");
-		assertThat(differences.differences()).hasSize(7);
+		assertThat(differences.differences()).hasSize(9);
 		List<Difference> added = differences.differences()
 			.stream()
 			.filter((difference) -> difference.type() == DifferenceType.ADDED)
@@ -65,12 +54,20 @@ class ChangelogTests {
 		assertThat(deprecated).hasSize(1);
 		assertProperty(deprecated.get(0).oldProperty(), "test.deprecate", String.class, "wrong");
 		assertProperty(deprecated.get(0).newProperty(), "test.deprecate", String.class, "wrong");
+		List<Difference> defaultChanged = differences.differences()
+			.stream()
+			.filter((difference) -> difference.type() == DifferenceType.DEFAULT_CHANGED)
+			.toList();
+		assertThat(defaultChanged).hasSize(2)
+			.anySatisfy((entry) -> assertProperty(entry.newProperty(), "test.default.array.change", String[].class,
+					new String[] { "b", "a" }))
+			.anySatisfy((entry) -> assertProperty(entry.newProperty(), "test.default.change", String.class, "new"));
 	}
 
 	private void assertProperty(ConfigurationMetadataProperty property, String id, Class<?> type, Object defaultValue) {
 		assertThat(property).isNotNull();
 		assertThat(property.getId()).isEqualTo(id);
-		assertThat(property.getType()).isEqualTo(type.getName());
+		assertThat(property.getType()).isEqualTo(type.getCanonicalName());
 		assertThat(property.getDefaultValue()).isEqualTo(defaultValue);
 	}
 

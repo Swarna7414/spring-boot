@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.servlet.autoconfigure;
@@ -48,7 +37,7 @@ import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.multipart.MultipartResolver;
 import org.springframework.web.multipart.support.StandardServletMultipartResolver;
 import org.springframework.web.servlet.DispatcherServlet;
@@ -214,11 +203,11 @@ class MultipartAutoConfigurationTests {
 	}
 
 	private void verifyServletWorks(AnnotationConfigServletWebServerApplicationContext context) {
-		RestTemplate restTemplate = new RestTemplate();
+		RestClient restClient = RestClient.create();
 		WebServer webServer = context.getWebServer();
 		assertThat(webServer).isNotNull();
 		String url = "http://localhost:" + webServer.getPort() + "/";
-		assertThat(restTemplate.getForObject(url, String.class)).isEqualTo("Hello");
+		assertThat(restClient.get().uri(url).retrieve().body(String.class)).isEqualTo("Hello");
 	}
 
 	@Configuration(proxyBeanMethods = false)

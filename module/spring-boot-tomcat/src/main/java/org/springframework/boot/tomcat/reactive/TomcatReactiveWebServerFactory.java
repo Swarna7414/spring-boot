@@ -1,22 +1,11 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.tomcat.reactive;
 
-import java.io.File;
+import java.nio.file.Path;
 
 import org.apache.catalina.Context;
 import org.apache.catalina.Host;
@@ -68,20 +57,40 @@ public class TomcatReactiveWebServerFactory extends TomcatWebServerFactory
 
 	@Override
 	public WebServer getWebServer(HttpHandler httpHandler) {
-		Tomcat tomcat = createTomcat();
+		TempDirs tempDirs = new TempDirs(getPort());
+		Tomcat tomcat = createTomcat(tempDirs);
 		TomcatHttpHandlerAdapter servlet = new TomcatHttpHandlerAdapter(httpHandler);
-		prepareContext(tomcat.getHost(), servlet);
+		prepareContext(tomcat.getHost(), servlet, tempDirs);
 		return getTomcatWebServer(tomcat);
 	}
 
+	/**
+	 * Prepares the context.
+	 * @param host the host
+	 * @param servlet the servlet adapter
+	 * @deprecated since 4.1.0 for removal in 4.3.0 in favor of
+	 * {@link #prepareContext(Host, TomcatHttpHandlerAdapter, TempDirs)}
+	 */
+	@Deprecated(forRemoval = true, since = "4.1.0")
 	protected void prepareContext(Host host, TomcatHttpHandlerAdapter servlet) {
-		File docBase = createTempDir("tomcat-docbase");
+		prepareContext(host, servlet, new TempDirs(getPort()));
+	}
+
+	/**
+	 * Prepares the context.
+	 * @param host the host
+	 * @param servlet the servlet adapter
+	 * @param tempDirs to manage temporary directories
+	 * @since 4.1.0
+	 */
+	protected void prepareContext(Host host, TomcatHttpHandlerAdapter servlet, TempDirs tempDirs) {
+		Path docBase = tempDirs.createTempDir("tomcat-docbase");
 		TomcatEmbeddedContext context = new TomcatEmbeddedContext();
 		WebResourceRoot resourceRoot = new StandardRoot(context);
 		ignoringNoSuchMethodError(() -> resourceRoot.setReadOnly(true));
 		context.setResources(resourceRoot);
 		context.setPath("");
-		context.setDocBase(docBase.getAbsolutePath());
+		context.setDocBase(docBase.toAbsolutePath().toString());
 		context.addLifecycleListener(new Tomcat.FixContextListener());
 		ClassLoader parentClassLoader = ClassUtils.getDefaultClassLoader();
 		context.setParentClassLoader(parentClassLoader);
@@ -91,7 +100,7 @@ public class TomcatReactiveWebServerFactory extends TomcatWebServerFactory
 		loader.setDelegate(true);
 		context.setLoader(loader);
 		Tomcat.addServlet(context, "httpHandlerServlet", servlet).setAsyncSupported(true);
-		context.addServletMappingDecoded("/", "httpHandlerServlet");
+		context.addServletMapping("/", "httpHandlerServlet");
 		host.addChild(context);
 		configureContext(context);
 	}

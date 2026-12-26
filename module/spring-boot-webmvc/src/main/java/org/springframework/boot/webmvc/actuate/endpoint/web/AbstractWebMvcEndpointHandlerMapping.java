@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.webmvc.actuate.endpoint.web;
@@ -20,10 +9,8 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -49,6 +36,7 @@ import org.springframework.boot.actuate.endpoint.web.EndpointMediaTypes;
 import org.springframework.boot.actuate.endpoint.web.ExposableWebEndpoint;
 import org.springframework.boot.actuate.endpoint.web.WebEndpointResponse;
 import org.springframework.boot.actuate.endpoint.web.WebOperation;
+import org.springframework.boot.actuate.endpoint.web.WebOperationInvocationArguments;
 import org.springframework.boot.actuate.endpoint.web.WebOperationRequestPredicate;
 import org.springframework.boot.actuate.endpoint.web.WebServerNamespace;
 import org.springframework.boot.webmvc.actuate.endpoint.web.AbstractWebMvcEndpointHandlerMapping.AbstractWebMvcEndpointHandlerMappingRuntimeHints;
@@ -59,6 +47,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.ResponseEntity.BodyBuilder;
+import org.springframework.http.server.PathContainer;
+import org.springframework.http.server.PathContainer.Element;
+import org.springframework.http.server.PathContainer.PathSegment;
 import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.Assert;
@@ -76,6 +67,8 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping;
+import org.springframework.web.util.ServletRequestPathUtils;
+import org.springframework.web.util.pattern.PathPattern;
 
 /**
  * A custom {@link HandlerMapping} that makes {@link ExposableWebEndpoint web endpoints}
@@ -85,6 +78,7 @@ import org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMappi
  * @author Madhura Bhave
  * @author Phillip Webb
  * @author Brian Clozel
+ * @author Wan bin yu
  * @since 4.0.0
  */
 @ImportRuntimeHints(AbstractWebMvcEndpointHandlerMappingRuntimeHints.class)
@@ -102,6 +96,8 @@ public abstract class AbstractWebMvcEndpointHandlerMapping extends RequestMappin
 	private final boolean shouldRegisterLinksMapping;
 
 	private final Method handleMethod = getHandleMethod();
+
+	private final Method catchAllMethod = getCatchAllMethod();
 
 	private RequestMappingInfo.BuilderConfiguration builderConfig = new RequestMappingInfo.BuilderConfiguration();
 
@@ -142,6 +138,12 @@ public abstract class AbstractWebMvcEndpointHandlerMapping extends RequestMappin
 	private static Method getHandleMethod() {
 		Method method = ReflectionUtils.findMethod(OperationHandler.class, "handle", HttpServletRequest.class,
 				Map.class);
+		Assert.state(method != null, "'method' must not be null");
+		return method;
+	}
+
+	private static Method getCatchAllMethod() {
+		Method method = ReflectionUtils.findMethod(CatchAllHandler.class, "handle", HttpServletResponse.class);
 		Assert.state(method != null, "'method' must not be null");
 		return method;
 	}
@@ -200,6 +202,17 @@ public abstract class AbstractWebMvcEndpointHandlerMapping extends RequestMappin
 	protected ServletWebOperation wrapServletWebOperation(ExposableWebEndpoint endpoint, WebOperation operation,
 			ServletWebOperation servletWebOperation) {
 		return servletWebOperation;
+	}
+
+	/**
+	 * Register a "catch all" handler for the rest of actuator namespace, ensuring that
+	 * all requests are handled by this handler mapping.
+	 * @param responseStatus the response status to use for handled requests
+	 */
+	protected void registerCatchAllMapping(HttpStatus responseStatus) {
+		String subPath = this.endpointMapping.createSubPath("/**");
+		registerMapping(RequestMappingInfo.paths(subPath).options(this.builderConfig).build(),
+				new CatchAllHandler(responseStatus), this.catchAllMethod);
 	}
 
 	private RequestMappingInfo createRequestMappingInfo(WebOperationRequestPredicate predicate, String path) {
@@ -355,40 +368,45 @@ public abstract class AbstractWebMvcEndpointHandlerMapping extends RequestMappin
 		}
 
 		private Map<String, Object> getArguments(HttpServletRequest request, @Nullable Map<String, String> body) {
-			Map<String, Object> arguments = new LinkedHashMap<>(getTemplateVariables(request));
-			String matchAllRemainingPathSegmentsVariable = this.operation.getRequestPredicate()
-				.getMatchAllRemainingPathSegmentsVariable();
-			if (matchAllRemainingPathSegmentsVariable != null) {
-				arguments.put(matchAllRemainingPathSegmentsVariable, getRemainingPathSegments(request));
-			}
-			if (body != null && HttpMethod.POST.name().equals(request.getMethod())) {
-				arguments.putAll(body);
-			}
-			request.getParameterMap()
-				.forEach((name, values) -> arguments.put(name,
-						(values.length != 1) ? Arrays.asList(values) : values[0]));
-			return arguments;
+			return WebOperationInvocationArguments.get(this.operation, (invocationArguments) -> {
+				invocationArguments.queryParameters(request.getParameterMap());
+				invocationArguments.pathParameters(getTemplateVariables(request));
+				if (HttpMethod.POST.name().equals(request.getMethod())) {
+					invocationArguments.body(body);
+				}
+				invocationArguments.remainPathSegments((variable) -> getRemainingPathSegments(request));
+			});
 		}
 
-		private Object getRemainingPathSegments(HttpServletRequest request) {
-			String[] pathTokens = tokenize(request, HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE, true);
-			String[] patternTokens = tokenize(request, HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, false);
-			int numberOfRemainingPathSegments = pathTokens.length - patternTokens.length + 1;
-			Assert.state(numberOfRemainingPathSegments >= 0, "Unable to extract remaining path segments");
-			String[] remainingPathSegments = new String[numberOfRemainingPathSegments];
-			System.arraycopy(pathTokens, patternTokens.length - 1, remainingPathSegments, 0,
-					numberOfRemainingPathSegments);
-			return remainingPathSegments;
-		}
-
-		private String[] tokenize(HttpServletRequest request, String attributeName, boolean decode) {
-			String value = (String) request.getAttribute(attributeName);
-			String[] segments = StringUtils.tokenizeToStringArray(value, PATH_SEPARATOR, false, true);
-			if (decode) {
-				for (int i = 0; i < segments.length; i++) {
-					if (segments[i].contains("%")) {
-						segments[i] = StringUtils.uriDecode(segments[i], StandardCharsets.UTF_8);
+		private String[] getRemainingPathSegments(HttpServletRequest request) {
+			PathPattern pathPattern = getPathPattern(request);
+			if (pathPattern.hasPatternSyntax()) {
+				List<String> segments = new ArrayList<>();
+				PathContainer container = pathPattern.extractPathWithinPattern(
+						ServletRequestPathUtils.getParsedRequestPath(request).pathWithinApplication());
+				for (Element element : container.elements()) {
+					if (element instanceof PathSegment pathSegment
+							&& StringUtils.hasLength(pathSegment.valueToMatch())) {
+						segments.add(pathSegment.valueToMatch());
 					}
+				}
+				return segments.toArray(new String[0]);
+			}
+			return tokenizePathSegments(pathPattern.toString());
+		}
+
+		private PathPattern getPathPattern(HttpServletRequest request) {
+			PathPattern pathPattern = (PathPattern) request
+				.getAttribute(HandlerMapping.BEST_MATCHING_PATH_PATTERN_ATTRIBUTE);
+			Assert.state(pathPattern != null, "'pathPattern' must not be null");
+			return pathPattern;
+		}
+
+		private String[] tokenizePathSegments(String value) {
+			String[] segments = StringUtils.tokenizeToStringArray(value, PATH_SEPARATOR, false, true);
+			for (int i = 0; i < segments.length; i++) {
+				if (segments[i].contains("%")) {
+					segments[i] = StringUtils.uriDecode(segments[i], StandardCharsets.UTF_8);
 				}
 			}
 			return segments;
@@ -465,6 +483,24 @@ public abstract class AbstractWebMvcEndpointHandlerMapping extends RequestMappin
 	}
 
 	/**
+	 * Catch-all handler that always replies with a fixed HTTP status.
+	 */
+	private static final class CatchAllHandler {
+
+		private final HttpStatus responseStatus;
+
+		CatchAllHandler(HttpStatus responseStatus) {
+			this.responseStatus = responseStatus;
+		}
+
+		@Reflective
+		void handle(HttpServletResponse response) {
+			response.setStatus(this.responseStatus.value());
+		}
+
+	}
+
+	/**
 	 * {@link HandlerMethod} subclass for endpoint information logging.
 	 */
 	private static class WebMvcEndpointHandlerMethod extends HandlerMethod {
@@ -523,7 +559,7 @@ public abstract class AbstractWebMvcEndpointHandlerMapping extends RequestMappin
 
 		@Override
 		public void registerHints(RuntimeHints hints, @Nullable ClassLoader classLoader) {
-			this.reflectiveRegistrar.registerRuntimeHints(hints, OperationHandler.class);
+			this.reflectiveRegistrar.registerRuntimeHints(hints, OperationHandler.class, CatchAllHandler.class);
 		}
 
 	}

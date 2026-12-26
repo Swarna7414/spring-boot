@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.cli.command.init;
@@ -26,6 +15,7 @@ import java.util.zip.ZipOutputStream;
 
 import joptsimple.OptionSet;
 import org.apache.hc.core5.http.HttpHost;
+import org.assertj.core.api.SoftAssertionsProvider.ThrowingRunnable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -214,26 +204,30 @@ class InitCommandTests extends AbstractHttpClientMockTests {
 
 	@Test
 	void fileNotOverwrittenByDefault(@TempDir File tempDir) throws Exception {
-		File file = new File(tempDir, "test.file");
-		file.createNewFile();
-		long fileLength = file.length();
-		MockHttpProjectGenerationRequest request = new MockHttpProjectGenerationRequest("application/zip",
-				file.getAbsolutePath());
-		mockSuccessfulProjectGeneration(request);
-		assertThat(this.command.run()).as("Should have failed").isEqualTo(ExitStatus.ERROR);
-		assertThat(file.length()).as("File should not have changed").isEqualTo(fileLength);
+		withUserDir(tempDir, () -> {
+			File file = new File(tempDir, "test.file");
+			file.createNewFile();
+			long fileLength = file.length();
+			MockHttpProjectGenerationRequest request = new MockHttpProjectGenerationRequest("application/zip",
+					file.getAbsolutePath());
+			mockSuccessfulProjectGeneration(request);
+			assertThat(this.command.run()).as("Should have failed").isEqualTo(ExitStatus.ERROR);
+			assertThat(file.length()).as("File should not have changed").isEqualTo(fileLength);
+		});
 	}
 
 	@Test
 	void overwriteFile(@TempDir File tempDir) throws Exception {
-		File file = new File(tempDir, "test.file");
-		file.createNewFile();
-		long fileLength = file.length();
-		MockHttpProjectGenerationRequest request = new MockHttpProjectGenerationRequest("application/zip",
-				file.getAbsolutePath());
-		mockSuccessfulProjectGeneration(request);
-		assertThat(this.command.run("--force")).isEqualTo(ExitStatus.OK);
-		assertThat(fileLength).as("File should have changed").isNotEqualTo(file.length());
+		withUserDir(tempDir, () -> {
+			File file = new File(tempDir, "test.file");
+			file.createNewFile();
+			long fileLength = file.length();
+			MockHttpProjectGenerationRequest request = new MockHttpProjectGenerationRequest("application/zip",
+					file.getAbsolutePath());
+			mockSuccessfulProjectGeneration(request);
+			assertThat(this.command.run("--force")).isEqualTo(ExitStatus.OK);
+			assertThat(fileLength).as("File should have changed").isNotEqualTo(file.length());
+		});
 	}
 
 	@Test
@@ -404,8 +398,21 @@ class InitCommandTests extends AbstractHttpClientMockTests {
 	void userAgent() throws Exception {
 		this.command.run("--list", "--target=https://fake-service");
 		then(this.http).should()
-			.executeOpen(any(HttpHost.class), assertArg((request) -> assertThat(
-					request.getHeaders("User-Agent")[0].getValue().startsWith("SpringBootCli/"))), isNull());
+			.executeOpen(any(HttpHost.class),
+					assertArg((request) -> assertThat(request.getHeaders("User-Agent")[0].getValue())
+						.startsWith("SpringBootCli/")),
+					isNull());
+	}
+
+	private void withUserDir(File userDir, ThrowingRunnable action) throws Exception {
+		String previous = System.getProperty("user.dir");
+		System.setProperty("user.dir", userDir.getAbsolutePath());
+		try {
+			action.run();
+		}
+		finally {
+			System.setProperty("user.dir", previous);
+		}
 	}
 
 	private byte[] createFakeZipArchive(String fileName, String content) throws IOException {

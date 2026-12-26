@@ -1,23 +1,13 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.cache.autoconfigure;
 
 import java.util.List;
 
+import com.github.benmanes.caffeine.cache.AsyncCacheLoader;
 import com.github.benmanes.caffeine.cache.CacheLoader;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.CaffeineSpec;
@@ -26,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.cache.autoconfigure.CacheProperties.Caffeine.CacheMode;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.caffeine.CaffeineCacheManager;
 import org.springframework.context.annotation.Bean;
@@ -48,8 +39,10 @@ class CaffeineCacheConfiguration {
 	@Bean
 	CaffeineCacheManager cacheManager(CacheProperties cacheProperties, CacheManagerCustomizers customizers,
 			ObjectProvider<Caffeine<Object, Object>> caffeine, ObjectProvider<CaffeineSpec> caffeineSpec,
-			ObjectProvider<CacheLoader<Object, Object>> cacheLoader) {
-		CaffeineCacheManager cacheManager = createCacheManager(cacheProperties, caffeine, caffeineSpec, cacheLoader);
+			ObjectProvider<CacheLoader<Object, Object>> cacheLoader,
+			ObjectProvider<AsyncCacheLoader<Object, Object>> asyncCacheLoader) {
+		CaffeineCacheManager cacheManager = createCacheManager(cacheProperties, caffeine, caffeineSpec, cacheLoader,
+				asyncCacheLoader);
 		List<String> cacheNames = cacheProperties.getCacheNames();
 		if (!CollectionUtils.isEmpty(cacheNames)) {
 			cacheManager.setCacheNames(cacheNames);
@@ -59,16 +52,22 @@ class CaffeineCacheConfiguration {
 
 	private CaffeineCacheManager createCacheManager(CacheProperties cacheProperties,
 			ObjectProvider<Caffeine<Object, Object>> caffeine, ObjectProvider<CaffeineSpec> caffeineSpec,
-			ObjectProvider<CacheLoader<Object, Object>> cacheLoader) {
+			ObjectProvider<CacheLoader<Object, Object>> cacheLoader,
+			ObjectProvider<AsyncCacheLoader<Object, Object>> asyncCacheLoader) {
 		CaffeineCacheManager cacheManager = new CaffeineCacheManager();
-		setCacheBuilder(cacheProperties, caffeineSpec.getIfAvailable(), caffeine.getIfAvailable(), cacheManager);
-		cacheLoader.ifAvailable(cacheManager::setCacheLoader);
+		CacheProperties.Caffeine caffeineProperties = cacheProperties.getCaffeine();
+		boolean asyncCacheMode = caffeineProperties.getCacheMode() == CacheMode.ASYNC;
+		if (asyncCacheMode) {
+			cacheManager.setAsyncCacheMode(true);
+		}
+		setCacheBuilder(caffeineProperties, caffeineSpec.getIfAvailable(), caffeine.getIfAvailable(), cacheManager);
+		setCacheLoader(asyncCacheMode, cacheLoader, asyncCacheLoader, cacheManager);
 		return cacheManager;
 	}
 
-	private void setCacheBuilder(CacheProperties cacheProperties, @Nullable CaffeineSpec caffeineSpec,
+	private void setCacheBuilder(CacheProperties.Caffeine caffeineProperties, @Nullable CaffeineSpec caffeineSpec,
 			@Nullable Caffeine<Object, Object> caffeine, CaffeineCacheManager cacheManager) {
-		String specification = cacheProperties.getCaffeine().getSpec();
+		String specification = caffeineProperties.getSpec();
 		if (StringUtils.hasText(specification)) {
 			cacheManager.setCacheSpecification(specification);
 		}
@@ -77,6 +76,17 @@ class CaffeineCacheConfiguration {
 		}
 		else if (caffeine != null) {
 			cacheManager.setCaffeine(caffeine);
+		}
+	}
+
+	private void setCacheLoader(boolean asyncCacheMode, ObjectProvider<CacheLoader<Object, Object>> cacheLoader,
+			ObjectProvider<AsyncCacheLoader<Object, Object>> asyncCacheLoader, CaffeineCacheManager cacheManager) {
+		CacheLoader<Object, Object> loader = cacheLoader.getIfAvailable();
+		if (loader != null) {
+			cacheManager.setCacheLoader(loader);
+		}
+		else if (asyncCacheMode) {
+			asyncCacheLoader.ifAvailable(cacheManager::setAsyncCacheLoader);
 		}
 	}
 

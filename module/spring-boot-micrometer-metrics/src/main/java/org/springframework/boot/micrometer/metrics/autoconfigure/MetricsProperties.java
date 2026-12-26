@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.metrics.autoconfigure;
@@ -21,12 +10,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-
-import io.micrometer.core.instrument.observation.DefaultMeterObservationHandler.IgnoredMeters;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -203,22 +188,25 @@ public class MetricsProperties {
 		/**
 		 * Specific service-level objective boundaries for meter IDs starting with the
 		 * specified name. The longest match wins. Counters will be published for each
-		 * specified boundary. Values can be specified as a double or as a Duration value
-		 * (for timer meters, defaulting to ms if no unit specified).
+		 * specified boundary. Values can be specified as a double or, for timer and
+		 * long-task timer meters, as a Duration value defaulting to ms if no unit
+		 * specified.
 		 */
 		private final Map<String, ServiceLevelObjectiveBoundary[]> slo = new LinkedHashMap<>();
 
 		/**
 		 * Minimum value that meter IDs starting with the specified name are expected to
-		 * observe. The longest match wins. Values can be specified as a double or as a
-		 * Duration value (for timer meters, defaulting to ms if no unit specified).
+		 * observe. The longest match wins. Values can be specified as a double or, for
+		 * timer and long-task timer meters, as a Duration value defaulting to ms if no
+		 * unit specified.
 		 */
 		private final Map<String, String> minimumExpectedValue = new LinkedHashMap<>();
 
 		/**
 		 * Maximum value that meter IDs starting with the specified name are expected to
-		 * observe. The longest match wins. Values can be specified as a double or as a
-		 * Duration value (for timer meters, defaulting to ms if no unit specified).
+		 * observe. The longest match wins. Values can be specified as a double or, for
+		 * timer and long-task timer meters, as a Duration value defaulting to ms if no
+		 * unit specified.
 		 */
 		private final Map<String, String> maximumExpectedValue = new LinkedHashMap<>();
 
@@ -270,16 +258,16 @@ public class MetricsProperties {
 	public static class Observations {
 
 		/**
-		 * Meters that should be ignored when recoding observations.
+		 * Whether to create the active observation LongTaskTimer.
 		 */
-		private Set<IgnoredMeters> ignoredMeters = new LinkedHashSet<>();
+		private boolean includeActiveLongTaskTimer;
 
-		public Set<IgnoredMeters> getIgnoredMeters() {
-			return this.ignoredMeters;
+		public boolean isIncludeActiveLongTaskTimer() {
+			return this.includeActiveLongTaskTimer;
 		}
 
-		public void setIgnoredMeters(Set<IgnoredMeters> ignoredMeters) {
-			this.ignoredMeters = ignoredMeters;
+		public void setIncludeActiveLongTaskTimer(boolean includeActiveLongTaskTimer) {
+			this.includeActiveLongTaskTimer = includeActiveLongTaskTimer;
 		}
 
 	}

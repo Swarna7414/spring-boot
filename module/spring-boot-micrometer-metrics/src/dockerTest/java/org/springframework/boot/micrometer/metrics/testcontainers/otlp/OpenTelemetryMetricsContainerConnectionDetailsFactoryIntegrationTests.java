@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.metrics.testcontainers.otlp;
@@ -35,6 +24,7 @@ import org.testcontainers.utility.MountableFile;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.micrometer.metrics.autoconfigure.export.otlp.OtlpMetricsConnectionDetails;
 import org.springframework.boot.micrometer.metrics.autoconfigure.export.otlp.OtlpMetricsExportAutoConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.testsupport.container.TestImage;
@@ -67,16 +57,20 @@ class OpenTelemetryMetricsContainerConnectionDetailsFactoryIntegrationTests {
 
 	@Container
 	@ServiceConnection
-	static final GenericContainer<?> container = TestImage.OTEL_COLLECTOR.genericContainer()
-		.withCommand("--config=/etc/" + CONFIG_FILE_NAME)
-		.withCopyToContainer(MountableFile.forClasspathResource(CONFIG_FILE_NAME), "/etc/" + CONFIG_FILE_NAME)
-		.withExposedPorts(4318, 9090);
+	static final GenericContainer<?> container = TestImage.OTEL_COLLECTOR
+		.container((setup) -> setup.withCommand("--config=/etc/" + CONFIG_FILE_NAME)
+			.withCopyToContainer(MountableFile.forClasspathResource(CONFIG_FILE_NAME), "/etc/" + CONFIG_FILE_NAME)
+			.withExposedPorts(4318, 9090));
 
 	@Autowired
 	private MeterRegistry meterRegistry;
 
+	@Autowired
+	private OtlpMetricsConnectionDetails connectionDetails;
+
 	@Test
 	void connectionCanBeMadeToOpenTelemetryCollectorContainer() {
+		assertThat(this.connectionDetails.getSslBundle()).isNull();
 		Counter.builder("test.counter").register(this.meterRegistry).increment(42);
 		Gauge.builder("test.gauge", () -> 12).register(this.meterRegistry);
 		Timer.builder("test.timer").register(this.meterRegistry).record(Duration.ofMillis(123));

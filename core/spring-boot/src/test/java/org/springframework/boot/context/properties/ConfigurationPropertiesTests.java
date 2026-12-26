@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.context.properties;
@@ -132,6 +121,7 @@ import static org.mockito.Mockito.mock;
  * @author Stephane Nicoll
  * @author Madhura Bhave
  * @author Vladislav Kisel
+ * @author Wan bin yu
  */
 @ExtendWith(OutputCaptureExtension.class)
 class ConfigurationPropertiesTests {
@@ -1014,6 +1004,38 @@ class ConfigurationPropertiesTests {
 		assertThat(bean.getMap()).isEmpty();
 		assertThat(bean.getArray()).isEmpty();
 		assertThat(bean.getOptional()).isEmpty();
+	}
+
+	@Test
+	void loadWhenDefaultValuesContainPlaceholdersShouldResolveAndConvert() {
+		load(PlaceholderDefaultsConfiguration.class, "defaults.name=resolved", "defaults.duration=3d",
+				"defaults.count=7");
+		PlaceholderDefaultsProperties bean = this.context.getBean(PlaceholderDefaultsProperties.class);
+		assertThat(bean.name).isEqualTo("resolved/suffix");
+		assertThat(bean.duration).isEqualTo(Duration.ofDays(3));
+		assertThat(bean.counts).containsExactly(7, 2);
+		assertThat(bean.names).containsExactly("resolved", "fallback");
+	}
+
+	@Test
+	void loadWhenDefaultValuesContainPlaceholdersShouldUsePlaceholderDefaults() {
+		load(PlaceholderDefaultsConfiguration.class);
+		PlaceholderDefaultsProperties bean = this.context.getBean(PlaceholderDefaultsProperties.class);
+		assertThat(bean.name).isEqualTo("default/suffix");
+		assertThat(bean.duration).isEqualTo(Duration.ofDays(1));
+		assertThat(bean.counts).containsExactly(1, 2);
+		assertThat(bean.names).containsExactly("default", "fallback");
+	}
+
+	@Test
+	void loadWhenExplicitValuesOverridePlaceholderDefaultsShouldUseExplicitValues() {
+		load(PlaceholderDefaultsConfiguration.class, "test.name=explicit", "test.duration=5d", "test.counts=8,9",
+				"test.names=one,two");
+		PlaceholderDefaultsProperties bean = this.context.getBean(PlaceholderDefaultsProperties.class);
+		assertThat(bean.name).isEqualTo("explicit");
+		assertThat(bean.duration).isEqualTo(Duration.ofDays(5));
+		assertThat(bean.counts).containsExactly(8, 9);
+		assertThat(bean.names).containsExactly("one", "two");
 	}
 
 	@Test
@@ -2463,6 +2485,35 @@ class ConfigurationPropertiesTests {
 
 		int getBar() {
 			return this.bar;
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	@EnableConfigurationProperties(PlaceholderDefaultsProperties.class)
+	static class PlaceholderDefaultsConfiguration {
+
+	}
+
+	@ConfigurationProperties("test")
+	static class PlaceholderDefaultsProperties {
+
+		private final String name;
+
+		private final Duration duration;
+
+		private final int[] counts;
+
+		private final List<String> names;
+
+		PlaceholderDefaultsProperties(@DefaultValue("${defaults.name:default}/suffix") String name,
+				@DefaultValue("${defaults.duration:1d}") Duration duration,
+				@DefaultValue({ "${defaults.count:1}", "2" }) int[] counts,
+				@DefaultValue({ "${defaults.name:default}", "${defaults.other:fallback}" }) List<String> names) {
+			this.name = name;
+			this.duration = duration;
+			this.counts = counts;
+			this.names = names;
 		}
 
 	}

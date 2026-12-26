@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.observation.autoconfigure;
@@ -20,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.micrometer.observation.autoconfigure.condition.SemanticConventions;
 
 /**
  * {@link ConfigurationProperties @ConfigurationProperties} for configuring Micrometer
@@ -45,6 +35,11 @@ public class ObservationProperties {
 	 */
 	private Map<String, Boolean> enable = new LinkedHashMap<>();
 
+	/**
+	 * Semantic conventions to use when configuring observations and metrics.
+	 */
+	private SemanticConventions conventions = SemanticConventions.MICROMETER;
+
 	public Map<String, Boolean> getEnable() {
 		return this.enable;
 	}
@@ -63,6 +58,14 @@ public class ObservationProperties {
 
 	public void setKeyValues(Map<String, String> keyValues) {
 		this.keyValues = keyValues;
+	}
+
+	public SemanticConventions getConventions() {
+		return this.conventions;
+	}
+
+	public void setConventions(SemanticConventions conventions) {
+		this.conventions = conventions;
 	}
 
 	public static class Http {

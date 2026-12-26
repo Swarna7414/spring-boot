@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.http.client;
@@ -78,6 +67,11 @@ final class ReflectiveComponentsClientHttpRequestFactoryBuilder<T extends Client
 		Assert.state(settings.sslBundle() == null, "Unable to set SSL bundle using reflection");
 		Assert.state(settings.redirects() == null || settings.redirects() == HttpRedirects.FOLLOW_WHEN_POSSIBLE,
 				"Unable to set redirect follow using reflection");
+		Assert.state(
+				settings.cookieHandling() == null
+						|| settings.cookieHandling() == HttpCookieHandling.ENABLE_WHEN_POSSIBLE,
+				"Unable to set HTTP cookie handling using reflection");
+		Assert.state(settings.inetAddressFilter() == null, "Unable to set InetAddress filter using reflection");
 		ClientHttpRequestFactory unwrapped = unwrapRequestFactoryIfNecessary(requestFactory);
 		PropertyMapper map = PropertyMapper.get();
 		map.from(settings::connectTimeout).to((connectTimeout) -> setConnectTimeout(unwrapped, connectTimeout));

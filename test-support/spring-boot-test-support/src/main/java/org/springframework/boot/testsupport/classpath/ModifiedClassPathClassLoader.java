@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.testsupport.classpath;
@@ -24,6 +13,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -32,26 +22,24 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import org.apache.maven.repository.internal.MavenRepositorySystemUtils;
-import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.RepositorySystem;
+import org.eclipse.aether.RepositorySystemSession.CloseableSession;
 import org.eclipse.aether.artifact.DefaultArtifact;
 import org.eclipse.aether.collection.CollectRequest;
-import org.eclipse.aether.connector.basic.BasicRepositoryConnectorFactory;
 import org.eclipse.aether.graph.Dependency;
-import org.eclipse.aether.repository.LocalRepository;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.resolution.ArtifactResult;
 import org.eclipse.aether.resolution.DependencyRequest;
 import org.eclipse.aether.resolution.DependencyResult;
-import org.eclipse.aether.spi.connector.RepositoryConnectorFactory;
-import org.eclipse.aether.spi.connector.transport.TransporterFactory;
-import org.eclipse.aether.transport.http.HttpTransporterFactory;
+import org.eclipse.aether.supplier.RepositorySystemSupplier;
+import org.eclipse.aether.supplier.SessionBuilderSupplier;
+import org.eclipse.aether.util.repository.AuthenticationBuilder;
 
 import org.springframework.core.annotation.MergedAnnotation;
 import org.springframework.core.annotation.MergedAnnotations;
@@ -66,6 +54,7 @@ import org.springframework.util.StringUtils;
  *
  * @author Andy Wilkinson
  * @author Christoph Dreis
+ * @author Moritz Halbritter
  */
 final class ModifiedClassPathClassLoader extends URLClassLoader {
 
@@ -241,42 +230,61 @@ final class ModifiedClassPathClassLoader extends URLClassLoader {
 	}
 
 	private static List<URL> resolveCoordinates(String[] coordinates) {
-		Exception latestFailure = null;
-		RepositorySystem repositorySystem = createRepositorySystem();
-		DefaultRepositorySystemSession session = MavenRepositorySystemUtils.newSession();
-		session.setSystemProperties(System.getProperties());
-		LocalRepository localRepository = new LocalRepository(System.getProperty("user.home") + "/.m2/repository");
-		RemoteRepository remoteRepository = new RemoteRepository.Builder("central", "default",
-				"https://repo.maven.apache.org/maven2")
-			.build();
-		session.setLocalRepositoryManager(repositorySystem.newLocalRepositoryManager(session, localRepository));
-		for (int i = 0; i < MAX_RESOLUTION_ATTEMPTS; i++) {
-			CollectRequest collectRequest = new CollectRequest(null, Arrays.asList(remoteRepository));
-			collectRequest.setDependencies(createDependencies(coordinates));
-			DependencyRequest dependencyRequest = new DependencyRequest(collectRequest, null);
-			try {
-				DependencyResult result = repositorySystem.resolveDependencies(session, dependencyRequest);
-				List<URL> resolvedArtifacts = new ArrayList<>();
-				for (ArtifactResult artifact : result.getArtifactResults()) {
-					resolvedArtifacts.add(artifact.getArtifact().getFile().toURI().toURL());
+		return doWithRepositorySystem((repositorySystem) -> {
+			Exception latestFailure = null;
+			Path localRepository = Path.of(System.getProperty("user.home"), ".m2", "repository");
+			RemoteRepository remoteRepository = createMavenCentralRepository();
+			try (CloseableSession session = new SessionBuilderSupplier(repositorySystem).get()
+				.setSystemProperties(System.getProperties())
+				.withLocalRepositoryBaseDirectories(localRepository)
+				.build()) {
+				for (int i = 0; i < MAX_RESOLUTION_ATTEMPTS; i++) {
+					CollectRequest collectRequest = new CollectRequest(null, Arrays.asList(remoteRepository));
+					collectRequest.setDependencies(createDependencies(coordinates));
+					DependencyRequest dependencyRequest = new DependencyRequest(collectRequest, null);
+					try {
+						DependencyResult result = repositorySystem.resolveDependencies(session, dependencyRequest);
+						List<URL> resolvedArtifacts = new ArrayList<>();
+						for (ArtifactResult artifact : result.getArtifactResults()) {
+							resolvedArtifacts.add(artifact.getArtifact().getPath().toUri().toURL());
+						}
+						return resolvedArtifacts;
+					}
+					catch (Exception ex) {
+						latestFailure = ex;
+					}
 				}
-				return resolvedArtifacts;
 			}
-			catch (Exception ex) {
-				latestFailure = ex;
-			}
-		}
-		throw new IllegalStateException("Resolution failed after " + MAX_RESOLUTION_ATTEMPTS + " attempts",
-				latestFailure);
+			throw new IllegalStateException("Resolution failed after " + MAX_RESOLUTION_ATTEMPTS + " attempts",
+					latestFailure);
+		});
 	}
 
-	@SuppressWarnings("deprecation")
-	private static RepositorySystem createRepositorySystem() {
-		org.eclipse.aether.impl.DefaultServiceLocator serviceLocator = MavenRepositorySystemUtils.newServiceLocator();
-		serviceLocator.addService(RepositoryConnectorFactory.class, BasicRepositoryConnectorFactory.class);
-		serviceLocator.addService(TransporterFactory.class, HttpTransporterFactory.class);
-		RepositorySystem repositorySystem = serviceLocator.getService(RepositorySystem.class);
-		return repositorySystem;
+	private static <T> T doWithRepositorySystem(Function<RepositorySystem, T> repositorySystem) {
+		RepositorySystem rs = new RepositorySystemSupplier().get();
+		try {
+			return repositorySystem.apply(rs);
+		}
+		finally {
+			try {
+				rs.shutdown();
+			}
+			catch (Exception ex) {
+				// Ignore
+			}
+		}
+	}
+
+	private static RemoteRepository createMavenCentralRepository() {
+		String mirrorUrl = System.getenv("MAVEN_CENTRAL_MIRROR_URL");
+		if (mirrorUrl == null) {
+			return new RemoteRepository.Builder("central", "default", "https://repo.maven.apache.org/maven2").build();
+		}
+		return new RemoteRepository.Builder("central", "default", mirrorUrl)
+			.setAuthentication(new AuthenticationBuilder().addUsername(System.getenv("MAVEN_CENTRAL_MIRROR_USERNAME"))
+				.addPassword(System.getenv(("MAVEN_CENTRAL_MIRROR_PASSWORD")))
+				.build())
+			.build();
 	}
 
 	private static List<Dependency> createDependencies(String[] allCoordinates) {

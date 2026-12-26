@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.security.oauth2.server.resource.autoconfigure;
@@ -99,6 +88,14 @@ public class OAuth2ResourceServerProperties {
 		private @Nullable String authoritiesClaimName;
 
 		/**
+		 * List of expressions to use to extract authorities from a JWT. Mutually
+		 * exclusive with
+		 * 'spring.security.oauth2.resourceserver.jwt.authorities-claim-name' and
+		 * 'spring.security.oauth2.resourceserver.jwt.authorities-claim-delimiter'.
+		 */
+		private List<String> authoritiesClaimExpressions = new ArrayList<>();
+
+		/**
 		 * JWT principal claim name.
 		 */
 		private @Nullable String principalClaimName;
@@ -165,6 +162,14 @@ public class OAuth2ResourceServerProperties {
 
 		public void setAuthoritiesClaimName(@Nullable String authoritiesClaimName) {
 			this.authoritiesClaimName = authoritiesClaimName;
+		}
+
+		public List<String> getAuthoritiesClaimExpressions() {
+			return this.authoritiesClaimExpressions;
+		}
+
+		public void setAuthoritiesClaimExpressions(List<String> authoritiesClaimExpressions) {
+			this.authoritiesClaimExpressions = authoritiesClaimExpressions;
 		}
 
 		public @Nullable String getPrincipalClaimName() {

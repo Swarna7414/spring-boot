@@ -1,0 +1,24 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+plugins {
+	id 'org.springframework.boot' version '{version}'
+	id 'java'
+}
+
+apply plugin: 'com.google.protobuf'
+
+group = 'com.example'
+version = '0.0.1'
+
+repositories {
+	{offlineMavenRepository}
+}
+
+protobuf {
+	protoc {
+		artifact = "com.google.protobuf:protoc:4.33.5"
+	}
+}

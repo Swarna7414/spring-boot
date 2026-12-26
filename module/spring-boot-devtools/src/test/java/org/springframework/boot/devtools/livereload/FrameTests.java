@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.devtools.livereload;
@@ -88,21 +77,21 @@ class FrameTests {
 
 	@Test
 	void readFragmentedNotSupported() {
-		byte[] bytes = new byte[] { 0x0F };
+		byte[] bytes = { 0x0F };
 		assertThatIllegalStateException().isThrownBy(() -> Frame.read(newConnectionInputStream(bytes)))
 			.withMessageContaining("Fragmented frames are not supported");
 	}
 
 	@Test
 	void readLargeFramesNotSupported() {
-		byte[] bytes = new byte[] { (byte) 0x80, (byte) 0xFF };
+		byte[] bytes = { (byte) 0x80, (byte) 0xFF };
 		assertThatIllegalStateException().isThrownBy(() -> Frame.read(newConnectionInputStream(bytes)))
 			.withMessageContaining("Large frames are not supported");
 	}
 
 	@Test
 	void readSmallTextFrame() throws Exception {
-		byte[] bytes = new byte[] { (byte) 0x81, (byte) 0x02, 0x41, 0x41 };
+		byte[] bytes = { (byte) 0x81, (byte) 0x02, 0x41, 0x41 };
 		Frame frame = Frame.read(newConnectionInputStream(bytes));
 		assertThat(frame.getType()).isEqualTo(Frame.Type.TEXT);
 		assertThat(frame.getPayload()).isEqualTo(new byte[] { 0x41, 0x41 });
@@ -110,7 +99,7 @@ class FrameTests {
 
 	@Test
 	void readMaskedTextFrame() throws Exception {
-		byte[] bytes = new byte[] { (byte) 0x81, (byte) 0x82, 0x0F, 0x0F, 0x0F, 0x0F, 0x4E, 0x4E };
+		byte[] bytes = { (byte) 0x81, (byte) 0x82, 0x0F, 0x0F, 0x0F, 0x0F, 0x4E, 0x4E };
 		Frame frame = Frame.read(newConnectionInputStream(bytes));
 		assertThat(frame.getType()).isEqualTo(Frame.Type.TEXT);
 		assertThat(frame.getPayload()).isEqualTo(new byte[] { 0x41, 0x41 });
@@ -135,35 +124,35 @@ class FrameTests {
 
 	@Test
 	void readContinuation() throws Exception {
-		byte[] bytes = new byte[] { (byte) 0x80, (byte) 0x00 };
+		byte[] bytes = { (byte) 0x80, (byte) 0x00 };
 		Frame frame = Frame.read(newConnectionInputStream(bytes));
 		assertThat(frame.getType()).isEqualTo(Frame.Type.CONTINUATION);
 	}
 
 	@Test
 	void readBinary() throws Exception {
-		byte[] bytes = new byte[] { (byte) 0x82, (byte) 0x00 };
+		byte[] bytes = { (byte) 0x82, (byte) 0x00 };
 		Frame frame = Frame.read(newConnectionInputStream(bytes));
 		assertThat(frame.getType()).isEqualTo(Frame.Type.BINARY);
 	}
 
 	@Test
 	void readClose() throws Exception {
-		byte[] bytes = new byte[] { (byte) 0x88, (byte) 0x00 };
+		byte[] bytes = { (byte) 0x88, (byte) 0x00 };
 		Frame frame = Frame.read(newConnectionInputStream(bytes));
 		assertThat(frame.getType()).isEqualTo(Frame.Type.CLOSE);
 	}
 
 	@Test
 	void readPing() throws Exception {
-		byte[] bytes = new byte[] { (byte) 0x89, (byte) 0x00 };
+		byte[] bytes = { (byte) 0x89, (byte) 0x00 };
 		Frame frame = Frame.read(newConnectionInputStream(bytes));
 		assertThat(frame.getType()).isEqualTo(Frame.Type.PING);
 	}
 
 	@Test
 	void readPong() throws Exception {
-		byte[] bytes = new byte[] { (byte) 0x8A, (byte) 0x00 };
+		byte[] bytes = { (byte) 0x8A, (byte) 0x00 };
 		Frame frame = Frame.read(newConnectionInputStream(bytes));
 		assertThat(frame.getType()).isEqualTo(Frame.Type.PONG);
 	}

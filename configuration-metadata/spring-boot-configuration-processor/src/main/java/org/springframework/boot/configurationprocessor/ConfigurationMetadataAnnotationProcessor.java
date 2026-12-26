@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.configurationprocessor;
@@ -21,6 +10,7 @@ import java.io.StringWriter;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -77,6 +67,8 @@ public class ConfigurationMetadataAnnotationProcessor extends AbstractProcessor 
 
 	static final String ADDITIONAL_METADATA_LOCATIONS_OPTION = "org.springframework.boot.configurationprocessor.additionalMetadataLocations";
 
+	static final String DESCRIPTION_CACHE_LOCATION_OPTION = "org.springframework.boot.configurationprocessor.descriptionCacheLocation";
+
 	static final String CONFIGURATION_PROPERTIES_ANNOTATION = "org.springframework.boot.context.properties.ConfigurationProperties";
 
 	static final String CONFIGURATION_PROPERTIES_SOURCE_ANNOTATION = "org.springframework.boot.context.properties.ConfigurationPropertiesSource";
@@ -113,7 +105,8 @@ public class ConfigurationMetadataAnnotationProcessor extends AbstractProcessor 
 
 	static final String ENDPOINT_ACCESS_ENUM = "org.springframework.boot.actuate.endpoint.Access";
 
-	private static final Set<String> SUPPORTED_OPTIONS = Set.of(ADDITIONAL_METADATA_LOCATIONS_OPTION);
+	private static final Set<String> SUPPORTED_OPTIONS = Set.of(ADDITIONAL_METADATA_LOCATIONS_OPTION,
+			DESCRIPTION_CACHE_LOCATION_OPTION);
 
 	private MetadataStore metadataStore;
 
@@ -122,6 +115,10 @@ public class ConfigurationMetadataAnnotationProcessor extends AbstractProcessor 
 	private MetadataCollector metadataCollector;
 
 	private MetadataGenerationEnvironment metadataEnv;
+
+	private DescriptionCache descriptionCache;
+
+	private final Set<String> classFileBackedTypes = new HashSet<>();
 
 	protected String configurationPropertiesAnnotation() {
 		return CONFIGURATION_PROPERTIES_ANNOTATION;
@@ -189,6 +186,10 @@ public class ConfigurationMetadataAnnotationProcessor extends AbstractProcessor 
 				configurationPropertiesSourceAnnotation(), nestedConfigurationPropertyAnnotation(),
 				deprecatedConfigurationPropertyAnnotation(), constructorBindingAnnotation(), autowiredAnnotation(),
 				defaultValueAnnotation(), endpointAnnotations(), readOperationAnnotation(), nameAnnotation());
+		String cacheLocation = env.getOptions().get(DESCRIPTION_CACHE_LOCATION_OPTION);
+		if (cacheLocation != null) {
+			this.descriptionCache = new DescriptionCache(cacheLocation);
+		}
 	}
 
 	@Override
@@ -289,6 +290,9 @@ public class ConfigurationMetadataAnnotationProcessor extends AbstractProcessor 
 			Deque<TypeElement> seen) {
 		if (!seen.contains(element)) {
 			seen.push(element);
+			if (this.descriptionCache != null && !this.metadataEnv.hasSourceTree(element)) {
+				this.classFileBackedTypes.add(this.metadataEnv.getTypeUtils().getQualifiedName(element));
+			}
 			new PropertyDescriptorResolver(this.metadataEnv).resolve(element, source).forEach((descriptor) -> {
 				this.metadataCollector.add(descriptor.resolveItemMetadata(prefix, this.metadataEnv));
 				ItemHint itemHint = descriptor.resolveItemHint(prefix, this.metadataEnv);
@@ -342,13 +346,13 @@ public class ConfigurationMetadataAnnotationProcessor extends AbstractProcessor 
 			.toString()
 			.toLowerCase(Locale.ENGLISH);
 		String type = this.metadataEnv.getTypeUtils().getQualifiedName(element);
-		this.metadataCollector.addIfAbsent(ItemMetadata.newGroup(endpointKey, type, type, null));
+		this.metadataCollector.addOrKeepEarliest(ItemMetadata.newGroup(endpointKey, type, type, null));
 		ItemMetadata accessProperty = ItemMetadata.newProperty(endpointKey, "access", endpointAccessEnum(), type, null,
 				"Permitted level of access for the %s endpoint.".formatted(endpointId), defaultAccess, null);
-		this.metadataCollector.add(accessProperty,
+		this.metadataCollector.addOrKeepEarliest(accessProperty,
 				(existing) -> checkDefaultAccessValueMatchesExisting(existing, defaultAccess, type));
 		if (hasMainReadOperation(element)) {
-			this.metadataCollector.addIfAbsent(ItemMetadata.newProperty(endpointKey, "cache.time-to-live",
+			this.metadataCollector.addOrKeepEarliest(ItemMetadata.newProperty(endpointKey, "cache.time-to-live",
 					Duration.class.getName(), type, null, "Maximum time that a response can be cached.", "0ms", null));
 		}
 	}
@@ -405,12 +409,36 @@ public class ConfigurationMetadataAnnotationProcessor extends AbstractProcessor 
 	protected ConfigurationMetadata writeMetadata() throws Exception {
 		ConfigurationMetadata metadata = this.metadataCollector.getMetadata();
 		metadata = mergeAdditionalMetadata(metadata, () -> this.metadataStore.readAdditionalMetadata());
+		fillCachedDescriptions(metadata);
 		removeIgnored(metadata);
 		if (!metadata.getItems().isEmpty()) {
 			this.metadataStore.writeMetadata(metadata);
+			updateDescriptionCache(metadata);
 			return metadata;
 		}
 		return null;
+	}
+
+	private void fillCachedDescriptions(ConfigurationMetadata metadata) {
+		if (this.descriptionCache == null) {
+			return;
+		}
+		for (ItemMetadata item : metadata.getItems()) {
+			if (item.isOfItemType(ItemMetadata.ItemType.PROPERTY) && item.getDescription() == null
+					&& item.getSourceType() != null && this.classFileBackedTypes.contains(item.getSourceType())) {
+				String cached = this.descriptionCache.getDescription(item.getName());
+				if (cached != null) {
+					item.setDescription(cached);
+				}
+			}
+		}
+	}
+
+	private void updateDescriptionCache(ConfigurationMetadata metadata) {
+		if (this.descriptionCache == null) {
+			return;
+		}
+		this.descriptionCache.update(metadata);
 	}
 
 	private void removeIgnored(ConfigurationMetadata metadata) {

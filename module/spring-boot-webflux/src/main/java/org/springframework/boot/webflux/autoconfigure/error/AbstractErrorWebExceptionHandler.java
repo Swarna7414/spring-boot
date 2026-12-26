@@ -1,23 +1,11 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.webflux.autoconfigure.error;
 
 import java.util.Collections;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -236,17 +224,17 @@ public abstract class AbstractErrorWebExceptionHandler implements ErrorWebExcept
 	protected Mono<ServerResponse> renderDefaultErrorView(ServerResponse.BodyBuilder responseBody,
 			Map<String, @Nullable Object> error) {
 		StringBuilder builder = new StringBuilder();
-		Date timestamp = (Date) error.get("timestamp");
+		Object timestamp = error.get("timestamp");
 		Object message = error.get("message");
 		Object trace = error.get("trace");
 		Object requestId = error.get("requestId");
 		builder.append("<html><body><h1>Whitelabel Error Page</h1>")
 			.append("<p>This application has no configured error view, so you are seeing this as a fallback.</p>")
 			.append("<div id='created'>")
-			.append(timestamp)
+			.append(htmlEscape(timestamp))
 			.append("</div>")
 			.append("<div>[")
-			.append(requestId)
+			.append(htmlEscape(requestId))
 			.append("] There was an unexpected error (type=")
 			.append(htmlEscape(error.get("error")))
 			.append(", status=")

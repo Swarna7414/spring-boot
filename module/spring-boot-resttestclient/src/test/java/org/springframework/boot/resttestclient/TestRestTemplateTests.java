@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.resttestclient;
@@ -26,6 +15,7 @@ import java.util.Base64;
 import java.util.stream.Stream;
 
 import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.cookie.StandardCookieSpec;
 import org.apache.hc.client5.http.impl.DefaultRedirectStrategy;
 import org.apache.hc.client5.http.impl.classic.RedirectExec;
 import org.apache.hc.client5.http.protocol.RedirectStrategy;
@@ -35,9 +25,9 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.boot.http.client.HttpCookieHandling;
 import org.springframework.boot.http.client.HttpRedirects;
 import org.springframework.boot.restclient.RestTemplateBuilder;
-import org.springframework.boot.resttestclient.TestRestTemplate.HttpClientOption;
 import org.springframework.boot.test.http.server.LocalTestWebServer;
 import org.springframework.boot.test.http.server.LocalTestWebServer.Scheme;
 import org.springframework.core.ParameterizedTypeReference;
@@ -78,7 +68,10 @@ import static org.mockito.Mockito.mock;
  * @author Andy Wilkinson
  * @author Kristine Jetzke
  * @author Yanming Zhou
+ * @deprecated since 4.2.0 for removal in 4.4.0
  */
+@Deprecated(since = "4.2.0", forRemoval = true)
+@SuppressWarnings("removal")
 class TestRestTemplateTests {
 
 	@Test
@@ -114,10 +107,10 @@ class TestRestTemplateTests {
 	}
 
 	@Test
-	void getRootUriRootUriSetViaRestTemplateBuilder() {
-		String rootUri = "https://example.com";
-		RestTemplateBuilder delegate = new RestTemplateBuilder().rootUri(rootUri);
-		assertThat(new TestRestTemplate(delegate).getRootUri()).isEqualTo(rootUri);
+	void getBaseUriRootUriSetViaRestTemplateBuilder() {
+		String baseUri = "https://example.com";
+		RestTemplateBuilder delegate = new RestTemplateBuilder().baseUri(baseUri);
+		assertThat(new TestRestTemplate(delegate).getRootUri()).isEqualTo(baseUri);
 	}
 
 	@Test
@@ -141,8 +134,27 @@ class TestRestTemplateTests {
 
 	@Test
 	void options() {
-		RequestConfig config = getRequestConfig(new TestRestTemplate(HttpClientOption.ENABLE_COOKIES));
+		RequestConfig config = getRequestConfig(new TestRestTemplate(TestRestTemplate.HttpClientOption.ENABLE_COOKIES));
 		assertThat(config.getCookieSpec()).isEqualTo("strict");
+	}
+
+	@Test
+	void defaultCookieSpecMatchesRestTemplate() {
+		RequestConfig config = getRequestConfig(new TestRestTemplate());
+		assertThat(config.getCookieSpec()).isNull();
+	}
+
+	@Test
+	void withCookieHandling() {
+		TestRestTemplate template = new TestRestTemplate();
+		assertThat(getRequestConfig(template).getCookieSpec()).isNull();
+		assertThat(getRequestConfig(template.withCookieHandling(HttpCookieHandling.ENABLE)).getCookieSpec())
+			.isEqualTo(StandardCookieSpec.STRICT);
+		assertThat(
+				getRequestConfig(template.withCookieHandling(HttpCookieHandling.ENABLE_WHEN_POSSIBLE)).getCookieSpec())
+			.isEqualTo(StandardCookieSpec.STRICT);
+		assertThat(getRequestConfig(template.withCookieHandling(HttpCookieHandling.DISABLE)).getCookieSpec())
+			.isEqualTo(StandardCookieSpec.IGNORE);
 	}
 
 	@Test
@@ -156,7 +168,6 @@ class TestRestTemplateTests {
 	}
 
 	@Test
-	@SuppressWarnings("removal")
 	void httpComponentsAreBuiltConsideringSettingsInRestTemplateBuilder() {
 		RestTemplateBuilder builder = new RestTemplateBuilder()
 			.requestFactoryBuilder(ClientHttpRequestFactoryBuilder.httpComponents());
@@ -213,7 +224,7 @@ class TestRestTemplateTests {
 	}
 
 	private @Nullable RedirectStrategy getRedirectStrategy(@Nullable RestTemplateBuilder builder,
-			HttpClientOption... httpClientOptions) {
+			TestRestTemplate.HttpClientOption... httpClientOptions) {
 		builder = (builder != null) ? builder : new RestTemplateBuilder();
 		TestRestTemplate template = new TestRestTemplate(builder, null, null, httpClientOptions);
 		return getRedirectStrategy(template);

@@ -1,22 +1,12 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build;
 
 import java.net.URI;
+import java.nio.file.Path;
 
 import dev.detekt.gradle.Detekt;
 import dev.detekt.gradle.extensions.DetektExtension;
@@ -106,9 +96,21 @@ class KotlinConventions {
 		project.getPlugins().apply(DetektPlugin.class);
 		DetektExtension detekt = project.getExtensions().getByType(DetektExtension.class);
 		detekt.getConfig().setFrom(project.getRootProject().file("config/detekt/config.yml"));
-		project.getTasks()
-			.withType(Detekt.class)
-			.configureEach((task) -> task.getJvmTarget().set(JVM_TARGET.getTarget()));
+		project.getTasks().withType(Detekt.class).configureEach((task) -> {
+			task.getJvmTarget().set(JVM_TARGET.getTarget());
+			normalizeMachineSpecificDefaults(project, task);
+		});
+	}
+
+	private void normalizeMachineSpecificDefaults(Project project, Detekt task) {
+		// See: https://github.com/detekt/detekt/issues/7170
+		task.getBasePath().set(pathRelativeToRootProject(task.getProject()).toString());
+	}
+
+	private static Path pathRelativeToRootProject(Project project) {
+		Path rootProjectDirectory = project.getIsolated().getRootProject().getProjectDirectory().getAsFile().toPath();
+		Path projectDirectory = project.getLayout().getProjectDirectory().getAsFile().toPath();
+		return projectDirectory.relativize(rootProjectDirectory);
 	}
 
 }

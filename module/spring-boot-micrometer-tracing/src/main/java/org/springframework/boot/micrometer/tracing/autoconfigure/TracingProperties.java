@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.tracing.autoconfigure;
@@ -22,6 +11,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.Assert;
 
 /**
  * Configuration properties for tracing.
@@ -48,6 +38,16 @@ public class TracingProperties {
 	 */
 	private final Propagation propagation = new Propagation();
 
+	/**
+	 * Exemplars configuration.
+	 */
+	private final Exemplars exemplars = new Exemplars();
+
+	/**
+	 * {@code org.slf4j.MDC} key configuration for trace and span IDs.
+	 */
+	private final Mdc mdc = new Mdc();
+
 	public Sampling getSampling() {
 		return this.sampling;
 	}
@@ -58,6 +58,14 @@ public class TracingProperties {
 
 	public Propagation getPropagation() {
 		return this.propagation;
+	}
+
+	public Exemplars getExemplars() {
+		return this.exemplars;
+	}
+
+	public Mdc getMdc() {
+		return this.mdc;
 	}
 
 	public static class Sampling {
@@ -244,6 +252,92 @@ public class TracingProperties {
 			 * multiple headers</a> propagation.
 			 */
 			B3_MULTI
+
+		}
+
+	}
+
+	/**
+	 * {@code org.slf4j.MDC} key configuration for trace and span IDs.
+	 */
+	public static class Mdc {
+
+		static final String DEFAULT_TRACE_ID_KEY = "traceId";
+
+		static final String DEFAULT_SPAN_ID_KEY = "spanId";
+
+		/**
+		 * Key under which the trace ID is added to the {@code org.slf4j.MDC}.
+		 */
+		private String traceIdKey = DEFAULT_TRACE_ID_KEY;
+
+		/**
+		 * Key under which the span ID is added to the {@code org.slf4j.MDC}.
+		 */
+		private String spanIdKey = DEFAULT_SPAN_ID_KEY;
+
+		public String getTraceIdKey() {
+			return this.traceIdKey;
+		}
+
+		public void setTraceIdKey(String traceIdKey) {
+			Assert.hasText(traceIdKey, "'traceIdKey' must not be empty");
+			this.traceIdKey = traceIdKey;
+		}
+
+		public String getSpanIdKey() {
+			return this.spanIdKey;
+		}
+
+		public void setSpanIdKey(String spanIdKey) {
+			Assert.hasText(spanIdKey, "'spanIdKey' must not be empty");
+			this.spanIdKey = spanIdKey;
+		}
+
+		/**
+		 * Return whether any of the keys differs from its default.
+		 * @return whether the keys have been customized
+		 */
+		public boolean isCustomized() {
+			return !DEFAULT_TRACE_ID_KEY.equals(this.traceIdKey) || !DEFAULT_SPAN_ID_KEY.equals(this.spanIdKey);
+		}
+
+	}
+
+	/**
+	 * Exemplars configuration.
+	 */
+	public static class Exemplars {
+
+		/**
+		 * Traces to include as exemplars. 'all' is not supported when using Prometheus.
+		 */
+		private Include include = Include.SAMPLED_TRACES;
+
+		public Include getInclude() {
+			return this.include;
+		}
+
+		public void setInclude(Include include) {
+			this.include = include;
+		}
+
+		public enum Include {
+
+			/**
+			 * Include all traces as exemplars, regardless of whether the span is sampled.
+			 */
+			ALL,
+
+			/**
+			 * Don't include any traces as exemplars.
+			 */
+			NONE,
+
+			/**
+			 * Only include sampled traces as exemplars.
+			 */
+			SAMPLED_TRACES
 
 		}
 

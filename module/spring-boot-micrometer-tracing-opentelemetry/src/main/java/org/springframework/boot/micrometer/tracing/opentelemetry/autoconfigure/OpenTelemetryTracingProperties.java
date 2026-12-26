@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure;
@@ -34,8 +23,30 @@ public class OpenTelemetryTracingProperties {
 	 */
 	private final Export export = new Export();
 
+	/**
+	 * Span limit configuration.
+	 */
+	private final Limits limits = new Limits();
+
+	/**
+	 * Sampler to use.
+	 */
+	private Sampler sampler = Sampler.PARENT_BASED_TRACE_ID_RATIO;
+
 	public Export getExport() {
 		return this.export;
+	}
+
+	public Limits getLimits() {
+		return this.limits;
+	}
+
+	public Sampler getSampler() {
+		return this.sampler;
+	}
+
+	public void setSampler(Sampler sampler) {
+		this.sampler = sampler;
 	}
 
 	public static class Export {
@@ -105,6 +116,101 @@ public class OpenTelemetryTracingProperties {
 		public void setScheduleDelay(Duration scheduleDelay) {
 			this.scheduleDelay = scheduleDelay;
 		}
+
+	}
+
+	/**
+	 * Span limits.
+	 */
+	public static class Limits {
+
+		/**
+		 * Maximum number of characters for string attribute values.
+		 */
+		private int maxAttributeValueLength = Integer.MAX_VALUE;
+
+		/**
+		 * Maximum number of attributes per span.
+		 */
+		private int maxAttributes = 128;
+
+		/**
+		 * Maximum number of events per span.
+		 */
+		private int maxEvents = 128;
+
+		/**
+		 * Maximum number of links per span.
+		 */
+		private int maxLinks = 128;
+
+		/**
+		 * Maximum number of attributes per event.
+		 */
+		private int maxAttributesPerEvent = 128;
+
+		/**
+		 * Maximum number of attributes per link.
+		 */
+		private int maxAttributesPerLink = 128;
+
+		public int getMaxAttributeValueLength() {
+			return this.maxAttributeValueLength;
+		}
+
+		public void setMaxAttributeValueLength(int maxAttributeValueLength) {
+			this.maxAttributeValueLength = maxAttributeValueLength;
+		}
+
+		public int getMaxAttributes() {
+			return this.maxAttributes;
+		}
+
+		public void setMaxAttributes(int maxAttributes) {
+			this.maxAttributes = maxAttributes;
+		}
+
+		public int getMaxEvents() {
+			return this.maxEvents;
+		}
+
+		public void setMaxEvents(int maxEvents) {
+			this.maxEvents = maxEvents;
+		}
+
+		public int getMaxLinks() {
+			return this.maxLinks;
+		}
+
+		public void setMaxLinks(int maxLinks) {
+			this.maxLinks = maxLinks;
+		}
+
+		public int getMaxAttributesPerEvent() {
+			return this.maxAttributesPerEvent;
+		}
+
+		public void setMaxAttributesPerEvent(int maxAttributesPerEvent) {
+			this.maxAttributesPerEvent = maxAttributesPerEvent;
+		}
+
+		public int getMaxAttributesPerLink() {
+			return this.maxAttributesPerLink;
+		}
+
+		public void setMaxAttributesPerLink(int maxAttributesPerLink) {
+			this.maxAttributesPerLink = maxAttributesPerLink;
+		}
+
+	}
+
+	/**
+	 * Supported samplers.
+	 */
+	public enum Sampler {
+
+		ALWAYS_ON, ALWAYS_OFF, TRACE_ID_RATIO, PARENT_BASED_ALWAYS_ON, PARENT_BASED_ALWAYS_OFF,
+		PARENT_BASED_TRACE_ID_RATIO
 
 	}
 

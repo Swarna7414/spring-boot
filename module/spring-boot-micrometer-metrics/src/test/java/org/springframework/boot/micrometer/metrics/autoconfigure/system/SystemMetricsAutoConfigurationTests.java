@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.metrics.autoconfigure.system;
@@ -21,7 +10,14 @@ import java.util.Arrays;
 import java.util.Collections;
 
 import io.micrometer.core.instrument.Tags;
+import io.micrometer.core.instrument.binder.jvm.convention.JvmCpuCountMeterConvention;
+import io.micrometer.core.instrument.binder.jvm.convention.JvmCpuLoadMeterConvention;
 import io.micrometer.core.instrument.binder.jvm.convention.JvmCpuMeterConventions;
+import io.micrometer.core.instrument.binder.jvm.convention.JvmCpuTimeMeterConvention;
+import io.micrometer.core.instrument.binder.jvm.convention.micrometer.MicrometerJvmCpuCountMeterConvention;
+import io.micrometer.core.instrument.binder.jvm.convention.micrometer.MicrometerJvmCpuMeterConventions;
+import io.micrometer.core.instrument.binder.jvm.convention.otel.OpenTelemetryJvmCpuCountMeterConvention;
+import io.micrometer.core.instrument.binder.jvm.convention.otel.OpenTelemetryJvmCpuLoadMeterConvention;
 import io.micrometer.core.instrument.binder.system.FileDescriptorMetrics;
 import io.micrometer.core.instrument.binder.system.ProcessorMetrics;
 import io.micrometer.core.instrument.binder.system.UptimeMetrics;
@@ -35,7 +31,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 
 /**
  * Tests for {@link SystemMetricsAutoConfiguration}.
@@ -67,6 +66,35 @@ class SystemMetricsAutoConfigurationTests {
 	}
 
 	@Test
+	void autoConfiguresProcessorMetricsWithDefaultConventions() {
+		this.contextRunner.run((context) -> assertThat(context).hasSingleBean(ProcessorMetrics.class)
+			.getBean(ProcessorMetrics.class)
+			.extracting("cpuCountConvention")
+			.isInstanceOf(MicrometerJvmCpuCountMeterConvention.class));
+	}
+
+	@Test
+	void autoConfiguresProcessorMetricsWithOpenTelemetryConventions() {
+		this.contextRunner.withPropertyValues("management.observations.conventions=opentelemetry")
+			.run((context) -> assertThat(context).hasSingleBean(ProcessorMetrics.class)
+				.getBean(ProcessorMetrics.class)
+				.extracting("cpuCountConvention")
+				.isInstanceOf(OpenTelemetryJvmCpuCountMeterConvention.class));
+	}
+
+	@Test
+	void allowsIndividualConventionToBeOverriddenWithOpenTelemetryConventions() {
+		JvmCpuCountMeterConvention customCount = mock(JvmCpuCountMeterConvention.class);
+		this.contextRunner.withPropertyValues("management.observations.conventions=opentelemetry")
+			.withBean(JvmCpuCountMeterConvention.class, () -> customCount)
+			.run((context) -> assertThat(context).hasSingleBean(ProcessorMetrics.class)
+				.getBean(ProcessorMetrics.class)
+				.hasFieldOrPropertyWithValue("cpuCountConvention", customCount)
+				.extracting("cpuLoadConvention")
+				.isInstanceOf(OpenTelemetryJvmCpuLoadMeterConvention.class));
+	}
+
+	@Test
 	void allowsCustomProcessorMetricsToBeUsed() {
 		this.contextRunner.withUserConfiguration(CustomProcessorMetricsConfiguration.class)
 			.run((context) -> assertThat(context).hasSingleBean(ProcessorMetrics.class)
@@ -74,12 +102,75 @@ class SystemMetricsAutoConfigurationTests {
 	}
 
 	@Test
+	@Deprecated(since = "4.2.0", forRemoval = true)
 	void allowsCustomJvmCpuMeterConventionsToBeUsed() {
-		JvmCpuMeterConventions jvmCpuMeterConventions = mock(JvmCpuMeterConventions.class);
-		this.contextRunner.withBean(JvmCpuMeterConventions.class, () -> jvmCpuMeterConventions)
+		JvmCpuMeterConventions conventions = spy(new MicrometerJvmCpuMeterConventions(Tags.empty()));
+		this.contextRunner.withBean(JvmCpuMeterConventions.class, () -> conventions).run((context) -> {
+			assertThat(context).hasSingleBean(ProcessorMetrics.class);
+			then(conventions).should(atLeast(1)).cpuTimeConvention();
+			then(conventions).should(atLeast(1)).cpuCountConvention();
+			then(conventions).should(atLeast(1)).processCpuLoadConvention();
+		});
+	}
+
+	@Test
+	@Deprecated(since = "4.2.0", forRemoval = true)
+	void shouldFailIfBothJvmCpuMeterConventionsAndJvmCpuTimeMeterConventionAreSet() {
+		this.contextRunner.withBean(JvmCpuMeterConventions.class, () -> mock(JvmCpuMeterConventions.class))
+			.withBean(JvmCpuTimeMeterConvention.class, () -> mock(JvmCpuTimeMeterConvention.class))
+			.run((context) -> assertThat(context).hasFailed()
+				.getFailure()
+				.hasMessageContaining(
+						"Either JvmCpuMeterConventions or the interfaces that supersede it should be set"));
+	}
+
+	@Test
+	@Deprecated(since = "4.2.0", forRemoval = true)
+	void shouldFailIfBothJvmCpuMeterConventionsAndJvmCpuCountMeterConventionAreSet() {
+		this.contextRunner.withBean(JvmCpuMeterConventions.class, () -> mock(JvmCpuMeterConventions.class))
+			.withBean(JvmCpuCountMeterConvention.class, () -> mock(JvmCpuCountMeterConvention.class))
+			.run((context) -> assertThat(context).hasFailed()
+				.getFailure()
+				.hasMessageContaining(
+						"Either JvmCpuMeterConventions or the interfaces that supersede it should be set"));
+	}
+
+	@Test
+	@Deprecated(since = "4.2.0", forRemoval = true)
+	void shouldFailIfBothJvmCpuMeterConventionsAndJvmCpuLoadMeterConventionAreSet() {
+		this.contextRunner.withBean(JvmCpuMeterConventions.class, () -> mock(JvmCpuMeterConventions.class))
+			.withBean(JvmCpuLoadMeterConvention.class, () -> mock(JvmCpuLoadMeterConvention.class))
+			.run((context) -> assertThat(context).hasFailed()
+				.getFailure()
+				.hasMessageContaining(
+						"Either JvmCpuMeterConventions or the interfaces that supersede it should be set"));
+	}
+
+	@Test
+	void allowsCustomJvmCpuTimeMeterConventionToBeUsed() {
+		JvmCpuTimeMeterConvention cpuTimeConvention = mock(JvmCpuTimeMeterConvention.class);
+		this.contextRunner.withBean(JvmCpuTimeMeterConvention.class, () -> cpuTimeConvention)
 			.run((context) -> assertThat(context).hasSingleBean(ProcessorMetrics.class)
 				.getBean(ProcessorMetrics.class)
-				.hasFieldOrPropertyWithValue("conventions", jvmCpuMeterConventions));
+				.hasFieldOrPropertyWithValue("cpuTimeConvention", cpuTimeConvention));
+	}
+
+	@Test
+	void allowsCustomJvmCpuCountMeterConventionToBeUsed() {
+		JvmCpuCountMeterConvention cpuCountConvention = mock(JvmCpuCountMeterConvention.class);
+		this.contextRunner.withBean(JvmCpuCountMeterConvention.class, () -> cpuCountConvention)
+			.run((context) -> assertThat(context).hasSingleBean(ProcessorMetrics.class)
+				.getBean(ProcessorMetrics.class)
+				.hasFieldOrPropertyWithValue("cpuCountConvention", cpuCountConvention));
+	}
+
+	@Test
+	void allowsCustomJvmCpuLoadMeterConventionToBeUsed() {
+		JvmCpuLoadMeterConvention cpuLoadConvention = mock(JvmCpuLoadMeterConvention.class);
+		this.contextRunner.withBean(JvmCpuLoadMeterConvention.class, () -> cpuLoadConvention)
+			.run((context) -> assertThat(context).hasSingleBean(ProcessorMetrics.class)
+				.getBean(ProcessorMetrics.class)
+				.hasFieldOrPropertyWithValue("cpuLoadConvention", cpuLoadConvention));
 	}
 
 	@Test

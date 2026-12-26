@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.buildpack.platform.io;
@@ -102,6 +91,26 @@ class InspectedContentTests {
 		});
 		assertThat(content.size()).isEqualTo(3);
 		assertThat(readBytes(content)).containsExactly('A', 'B', 'C');
+	}
+
+	@Test
+	void ofWritingRangeShouldWork() throws Exception {
+		byte[] bytes = "xxxxxtest".getBytes(StandardCharsets.UTF_8);
+		InspectedContent content = InspectedContent.of((outputStream) -> outputStream.write(bytes, 5, 4));
+		assertThat(content.size()).isEqualTo(4);
+		assertThat(readBytes(content)).containsExactly('t', 'e', 's', 't');
+	}
+
+	@Test
+	void ofWritingRangesThatExceedMemoryLimitShouldWork() throws Exception {
+		byte[] bytes = new byte[InspectedContent.MEMORY_LIMIT + 3];
+		System.arraycopy(new byte[] { 0, 1, 2 }, 0, bytes, 0, 3);
+		InspectedContent content = InspectedContent.of((outputStream) -> {
+			outputStream.write(bytes, 0, 3);
+			outputStream.write(bytes, 3, bytes.length - 3);
+		});
+		assertThat(content.size()).isEqualTo(bytes.length);
+		assertThat(readBytes(content)).isEqualTo(bytes);
 	}
 
 	private byte[] readBytes(InspectedContent content) throws IOException {

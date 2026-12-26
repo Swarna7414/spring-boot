@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.web.server.servlet;
@@ -20,6 +9,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.net.InetAddress;
 import java.net.MalformedURLException;
@@ -114,6 +104,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.EnumSource.Mode;
 import org.mockito.InOrder;
 
 import org.springframework.boot.ssl.DefaultSslBundleRegistry;
@@ -135,6 +126,8 @@ import org.springframework.boot.testsupport.web.servlet.ExampleServlet;
 import org.springframework.boot.web.error.ErrorPage;
 import org.springframework.boot.web.server.Compression;
 import org.springframework.boot.web.server.Cookie.SameSite;
+import org.springframework.boot.web.server.ForwardedRequestHeaders;
+import org.springframework.boot.web.server.ForwardedRequestHeaders.Naming;
 import org.springframework.boot.web.server.GracefulShutdownResult;
 import org.springframework.boot.web.server.Http2;
 import org.springframework.boot.web.server.MimeMappings;
@@ -183,7 +176,6 @@ import static org.mockito.Mockito.never;
  * @author Moritz Halbritter
  */
 @ExtendWith(OutputCaptureExtension.class)
-// @DirtiesUrlFactories
 public abstract class AbstractServletWebServerFactoryTests {
 
 	@TempDir
@@ -881,12 +873,40 @@ public abstract class AbstractServletWebServerFactoryTests {
 		assertThat(sessionCookieConfig.getPath()).isEqualTo("/testpath");
 		assertThat(sessionCookieConfig.isHttpOnly()).isTrue();
 		assertThat(sessionCookieConfig.isSecure()).isTrue();
-		assertThat(sessionCookieConfig.getAttribute("Partitioned")).isEqualTo("true");
+		assertThat(sessionCookieConfig.getAttribute("Partitioned")).isEqualTo("");
 		assertThat(sessionCookieConfig.getMaxAge()).isEqualTo(60);
 	}
 
+	@Test
+	void sessionCookiePartitionedAttribute() throws Exception {
+		ConfigurableServletWebServerFactory factory = getFactory();
+		factory.getSettings().getSession().getCookie().setPartitioned(true);
+		factory.addInitializers(new ServletRegistrationBean<>(new CookieServlet(false), "/"));
+		this.webServer = factory.getWebServer();
+		this.webServer.start();
+		ClientHttpResponse clientResponse = getClientResponse(getLocalUrl("/"));
+		List<String> setCookieHeaders = clientResponse.getHeaders().get("Set-Cookie");
+		assertThat(setCookieHeaders).satisfiesExactlyInAnyOrder(
+				(header) -> assertThat(header).startsWith("JSESSIONID=").contains("; Partitioned"),
+				(header) -> assertThat(header).isEqualTo("test=test"));
+	}
+
+	@Test
+	void sessionCookieNotPartitionedAttribute() throws Exception {
+		ConfigurableServletWebServerFactory factory = getFactory();
+		factory.getSettings().getSession().getCookie().setPartitioned(false);
+		factory.addInitializers(new ServletRegistrationBean<>(new CookieServlet(false), "/"));
+		this.webServer = factory.getWebServer();
+		this.webServer.start();
+		ClientHttpResponse clientResponse = getClientResponse(getLocalUrl("/"));
+		List<String> setCookieHeaders = clientResponse.getHeaders().get("Set-Cookie");
+		assertThat(setCookieHeaders).satisfiesExactlyInAnyOrder(
+				(header) -> assertThat(header).startsWith("JSESSIONID=").doesNotContain("; Partitioned"),
+				(header) -> assertThat(header).isEqualTo("test=test"));
+	}
+
 	@ParameterizedTest
-	@EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "OMITTED")
+	@EnumSource(mode = Mode.EXCLUDE, names = "OMITTED")
 	void sessionCookieSameSiteAttributeCanBeConfiguredAndOnlyAffectsSessionCookies(SameSite sameSite) throws Exception {
 		ConfigurableServletWebServerFactory factory = getFactory();
 		factory.getSettings().getSession().getCookie().setSameSite(sameSite);
@@ -901,7 +921,7 @@ public abstract class AbstractServletWebServerFactoryTests {
 	}
 
 	@ParameterizedTest
-	@EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "OMITTED")
+	@EnumSource(mode = Mode.EXCLUDE, names = "OMITTED")
 	void sessionCookieSameSiteAttributeCanBeConfiguredAndOnlyAffectsSessionCookiesWhenUsingCustomName(SameSite sameSite)
 			throws Exception {
 		ConfigurableServletWebServerFactory factory = getFactory();
@@ -1004,7 +1024,7 @@ public abstract class AbstractServletWebServerFactoryTests {
 
 	@Test
 	void noCompressionForMimeType() throws Exception {
-		String[] mimeTypes = new String[] { "text/html", "text/xml", "text/css" };
+		String[] mimeTypes = { "text/html", "text/xml", "text/css" };
 		assertThat(doTestCompression(10000, mimeTypes, null)).isFalse();
 	}
 
@@ -1212,7 +1232,7 @@ public abstract class AbstractServletWebServerFactoryTests {
 		assertThat(sessionCookieConfig.isHttpOnly()).isTrue();
 		assertThat(sessionCookieConfig.isSecure()).isTrue();
 		assertThat(sessionCookieConfig.getMaxAge()).isEqualTo(60);
-		assertThat(sessionCookieConfig.getAttribute("Partitioned")).isEqualTo("false");
+		assertThat(sessionCookieConfig.getAttribute("Partitioned")).isNull();
 	}
 
 	@Test
@@ -1250,7 +1270,21 @@ public abstract class AbstractServletWebServerFactoryTests {
 		this.webServer.start();
 		AtomicReference<GracefulShutdownResult> result = new AtomicReference<>();
 		this.webServer.shutDownGracefully(result::set);
-		Awaitility.await().atMost(Duration.ofSeconds(30)).until(() -> GracefulShutdownResult.IDLE == result.get());
+		Awaitility.await().atMost(Duration.ofSeconds(30)).until(() -> result.get() != null);
+		assertThat(result).hasValue(GracefulShutdownResult.IDLE);
+	}
+
+	@Test
+	void whenThereAreNoInflightRequestsStopCompletesWhenItRacesWithGracefulShutdown() throws Exception {
+		ConfigurableServletWebServerFactory factory = getFactory();
+		factory.setShutdown(Shutdown.GRACEFUL);
+		this.webServer = factory.getWebServer();
+		this.webServer.start();
+		AtomicReference<GracefulShutdownResult> result = new AtomicReference<>();
+		this.webServer.shutDownGracefully(result::set);
+		this.webServer.stop();
+		Awaitility.await().atMost(Duration.ofSeconds(30)).until(() -> result.get() != null);
+		assertThat(result).hasValue(GracefulShutdownResult.IDLE);
 	}
 
 	@Test
@@ -1272,6 +1306,30 @@ public abstract class AbstractServletWebServerFactoryTests {
 		blockingServlet.admitOne();
 		assertThat(request.get()).isInstanceOf(HttpResponse.class);
 		Awaitility.await().atMost(Duration.ofSeconds(30)).until(() -> GracefulShutdownResult.IDLE == result.get());
+	}
+
+	@Test
+	void givenARestartedServerWhenARequestRemainsInFlightThenShutDownGracefullyDoesNotInvokeCallbackUntilTheRequestCompletes()
+			throws Exception {
+		ConfigurableServletWebServerFactory factory = getFactory();
+		factory.setShutdown(Shutdown.GRACEFUL);
+		BlockingServlet blockingServlet = new BlockingServlet();
+		this.webServer = factory.getWebServer((context) -> {
+			Dynamic registration = context.addServlet("blockingServlet", blockingServlet);
+			registration.addMapping("/blocking");
+		});
+		this.webServer.start();
+		this.webServer.stop();
+		this.webServer.start();
+		int port = this.webServer.getPort();
+		Future<Object> request = initiateGetRequest(port, "/blocking");
+		blockingServlet.awaitQueue();
+		AtomicReference<GracefulShutdownResult> result = new AtomicReference<>();
+		this.webServer.shutDownGracefully(result::set);
+		blockingServlet.admitOne();
+		assertThat(request.get()).isInstanceOf(HttpResponse.class);
+		assertThat(Awaitility.await().atMost(Duration.ofSeconds(30)).until(result::get, Objects::nonNull))
+			.isEqualTo(GracefulShutdownResult.IDLE);
 	}
 
 	@Test
@@ -1417,6 +1475,65 @@ public abstract class AbstractServletWebServerFactoryTests {
 		assertThat(new HashSet<>(
 				Arrays.asList(servlet.contextClassLoader, filter.contextClassLoader, listener.contextClassLoader)))
 			.hasSize(1);
+	}
+
+	@Test
+	void forwardedRequestHeadersWhenXForwardedNamingAndAndActualHeaderXForwarded() throws Exception {
+		ForwardedRequestHeaders forwardedRequestHeaders = new ForwardedRequestHeaders(Naming.X_FORWARDED, false);
+		assertThat(getForwardedHeaderEchoResponse(forwardedRequestHeaders, "X-Forwarded-Proto", "https"))
+			.isEqualTo("https");
+	}
+
+	@Test
+	void forwardedRequestHeadersWhenXForwardedNamingAndAndActualHeaderRfc() throws Exception {
+		ForwardedRequestHeaders forwardedRequestHeaders = new ForwardedRequestHeaders(Naming.X_FORWARDED, false);
+		assertThat(getForwardedHeaderEchoResponse(forwardedRequestHeaders, "Forwarded", "proto=https"))
+			.isEqualTo("http");
+	}
+
+	@Test
+	protected void forwardedRequestHeadersWhenRfcForwardedNamingAndActualHeaderIsRfc() throws Exception {
+		ForwardedRequestHeaders forwardedRequestHeaders = new ForwardedRequestHeaders(Naming.RFC_7239, false);
+		assertThat(getForwardedHeaderEchoResponse(forwardedRequestHeaders, "Forwarded", "proto=https"))
+			.isEqualTo("https");
+	}
+
+	@Test
+	protected void forwardedRequestHeadersWhenRfcForwardedNamingAndActualHeaderIsXForwarded() throws Exception {
+		ForwardedRequestHeaders forwardedRequestHeaders = new ForwardedRequestHeaders(Naming.RFC_7239, false);
+		assertThat(getForwardedHeaderEchoResponse(forwardedRequestHeaders, "X-Forwarded-Proto", "https"))
+			.isEqualTo("http");
+	}
+
+	@Test // Currenly only Reactor Netty supports prefix forwarded header
+	void forwardedRequestHeadersWhenUsePrefixThrowsException() {
+		assertThatIllegalStateException()
+			.isThrownBy(() -> getForwardedHeaderEchoResponse(new ForwardedRequestHeaders(Naming.X_FORWARDED, true),
+					"X-Forwarded-Proto:https", null))
+			.withMessageContaining("does not support")
+			.withMessageContaining("'prefix' forwarded header");
+	}
+
+	protected final String getForwardedHeaderEchoResponse(@Nullable ForwardedRequestHeaders forwardedRequestHeaders,
+			String headerName, String headerValue) throws IOException, URISyntaxException {
+		ConfigurableServletWebServerFactory factory = getFactory();
+		factory.setForwardedRequestHeaders(forwardedRequestHeaders);
+		return getForwardedHeaderEchoResponse(factory, headerName, headerValue);
+	}
+
+	protected final String getForwardedHeaderEchoResponse(ConfigurableServletWebServerFactory factory,
+			String headerName, String headerValue) throws IOException, URISyntaxException {
+		factory.addInitializers(new ServletRegistrationBean<>(new ForwardedHeaderEchoServlet(), "/"));
+		this.webServer = factory.getWebServer();
+		this.webServer.start();
+		ClientHttpResponse response = getClientResponse(getLocalUrl("/"), headerName + ":" + headerValue);
+		try {
+			byte[] body = StreamUtils.copyToByteArray(response.getBody());
+			return new String(body, StandardCharsets.UTF_8);
+		}
+		finally {
+			response.close();
+		}
 	}
 
 	protected Future<Object> initiateGetRequest(int port, String path) {
@@ -1586,6 +1703,14 @@ public abstract class AbstractServletWebServerFactoryTests {
 		this.webServer = factory.getWebServer(new ServletRegistrationBean<>(new ExampleServlet(true, false), "/hello"));
 		this.webServer.start();
 		assertThat(getResponse(getLocalUrl("/hello"), "X-Forwarded-For:140.211.11.130"))
+			.contains("remoteaddr=140.211.11.130");
+	}
+
+	protected void assertRfcForwardHeaderIsUsed(ServletWebServerFactory factory)
+			throws IOException, URISyntaxException {
+		this.webServer = factory.getWebServer(new ServletRegistrationBean<>(new ExampleServlet(true, false), "/hello"));
+		this.webServer.start();
+		assertThat(getResponse(getLocalUrl("/hello"), "Forwarded:for=140.211.11.130"))
 			.contains("remoteaddr=140.211.11.130");
 	}
 
@@ -1864,6 +1989,19 @@ public abstract class AbstractServletWebServerFactoryTests {
 				resp.addCookie(new Cookie("relaxed", "test"));
 				resp.addCookie(new Cookie("empty", "test"));
 				resp.addCookie(new Cookie("controlled", "test"));
+			}
+		}
+
+	}
+
+	static final class ForwardedHeaderEchoServlet extends HttpServlet {
+
+		@Override
+		protected void doGet(HttpServletRequest request, HttpServletResponse response)
+				throws ServletException, IOException {
+			String scheme = request.getScheme();
+			try (OutputStream outputStream = response.getOutputStream()) {
+				outputStream.write(scheme.getBytes(StandardCharsets.UTF_8));
 			}
 		}
 

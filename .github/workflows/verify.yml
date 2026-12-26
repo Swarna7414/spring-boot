@@ -21,6 +21,24 @@ on:
       google-chat-webhook-url:
         description: 'Google Chat Webhook URL'
         required: true
+      gradle-plugin-portal-mirror-url:
+        description: 'URL of a repository to use as a Gradle Plugin Portal mirror'
+        required: false
+      gradle-plugin-portal-mirror-username:
+        description: 'Username for authentication with the Gradle Plugin Portal mirror'
+        required: false
+      gradle-plugin-portal-mirror-password:
+        required: false
+        description: 'Password for authentication with the Gradle Plugin Portal mirror'
+      maven-central-mirror-url:
+        description: 'URL of a repository to use as a Maven Central Mirror'
+        required: false
+      maven-central-mirror-username:
+        description: 'Username for authentication with the Maven Central mirror'
+        required: false
+      maven-central-mirror-password:
+        required: false
+        description: 'Password for authentication with the Maven Central mirror'
       opensource-repository-password:
         description: 'Password for authentication with the open-source repository'
         required: false
@@ -38,35 +56,53 @@ jobs:
     runs-on: ${{ vars.UBUNTU_SMALL || 'ubuntu-latest' }}
     steps:
       - name: Check Out Release Verification Tests
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 'v0.0.15'
+          ref: 'v0.0.17'
           repository: spring-projects/spring-boot-release-verification
           token: ${{ secrets.token }}
       - name: Check Out Send Notification Action
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: send-notification
           sparse-checkout: .github/actions/send-notification
       - name: Set Up Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'liberica'
           java-version: 17
       - name: Set Up Homebrew
         if: ${{ !vars.COMMERCIAL }}
-        uses: Homebrew/actions/setup-homebrew@7657c9512f50e1c35b640971116425935bab3eea
+        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
         with:
           stable: true
+      - name: Downgrade Homebrew
+        if: ${{ !vars.COMMERCIAL }}
+        shell: bash
+        run: cd $(brew --prefix)/Homebrew && git fetch --tags && git checkout 7.0.13 && cd -
       - name: Set Up Gradle
-        uses: gradle/actions/setup-gradle@4d9f0ba0025fe599b4ebab900eb7f3a1d93ef4c2 # v5.0.0
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
+          cache-provider: basic
           cache-read-only: false
       - name: Configure Gradle Properties
         shell: bash
         run: |
           mkdir -p $HOME/.gradle
           echo 'org.gradle.daemon=false' >> $HOME/.gradle/gradle.properties
+      - name: Blackhole Maven Central
+        uses: spring-io/maven-central-mirror-action/.github/actions/blackhole-maven-central@49515bbafbcf7a8737aac47f7c9afa53106379a6 # v0.0.1
+        if: ${{ inputs.maven-central-mirror-url }}
+      - name: Set up Maven Central mirror
+        uses: spring-io/maven-central-mirror-action/.github/actions/maven-central-mirror@49515bbafbcf7a8737aac47f7c9afa53106379a6 # v0.0.1
+        if: ${{ inputs.maven-central-mirror-url }}
+        with:
+          url: ${{ secrets.maven-central-mirror-url }}
+          username: ${{ secrets.maven-central-mirror-username }}
+          password: ${{ secrets.maven-central-mirror-password }}
+          plugin-portal-url: ${{ secrets.gradle-plugin-portal-mirror-url }}
+          plugin-portal-username: ${{ secrets.gradle-plugin-portal-mirror-username }}
+          plugin-portal-password: ${{ secrets.gradle-plugin-portal-mirror-password }}
       - name: Run Release Verification Tests
         env:
           RVT_COMMERCIAL_REPOSITORY_PASSWORD: ${{ secrets.commercial-repository-password }}
@@ -79,7 +115,7 @@ jobs:
         run: ./gradlew spring-boot-release-verification-tests:test
       - name: Upload Build Reports on Failure
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-reports
           path: '**/build/reports/'

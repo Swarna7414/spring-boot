@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.buildpack.platform.io;
@@ -23,6 +12,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 
 import org.jspecify.annotations.Nullable;
 
@@ -149,6 +139,11 @@ public class InspectedContent implements Content {
 		}
 
 		@Override
+		public void close() throws IOException {
+			this.delegate.close();
+		}
+
+		@Override
 		public void write(int b) throws IOException {
 			this.singleByteBuffer[0] = (byte) (b & 0xFF);
 			write(this.singleByteBuffer);
@@ -156,19 +151,18 @@ public class InspectedContent implements Content {
 
 		@Override
 		public void write(byte[] b, int off, int len) throws IOException {
-			int size = len - off;
-			if (this.tempFile == null && (this.size + size) > MEMORY_LIMIT) {
+			if (this.tempFile == null && (this.size + len) > MEMORY_LIMIT) {
 				convertToTempFile();
 			}
 			this.delegate.write(b, off, len);
 			for (Inspector inspector : this.inspectors) {
 				inspector.update(b, off, len);
 			}
-			this.size += size;
+			this.size += len;
 		}
 
 		private void convertToTempFile() throws IOException {
-			this.tempFile = File.createTempFile("buildpack", ".tmp");
+			this.tempFile = Files.createTempFile("buildpack", ".tmp").toFile();
 			byte[] bytes = ((ByteArrayOutputStream) this.delegate).toByteArray();
 			this.delegate = new FileOutputStream(this.tempFile);
 			StreamUtils.copy(bytes, this.delegate);

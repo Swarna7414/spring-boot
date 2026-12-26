@@ -1,22 +1,13 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build.architecture;
 
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -47,9 +38,9 @@ import org.springframework.boot.build.architecture.annotations.TestConditionalOn
 import org.springframework.boot.build.architecture.annotations.TestConditionalOnMissingBean;
 import org.springframework.boot.build.architecture.annotations.TestConfigurationProperties;
 import org.springframework.boot.build.architecture.annotations.TestConfigurationPropertiesBinding;
+import org.springframework.boot.build.architecture.annotations.TestConfigurationPropertiesSource;
 import org.springframework.boot.build.architecture.annotations.TestDeprecatedConfigurationProperty;
 import org.springframework.util.ClassUtils;
-import org.springframework.util.CollectionUtils;
 import org.springframework.util.FileSystemUtils;
 import org.springframework.util.StringUtils;
 
@@ -63,6 +54,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Ivan Malutin
  * @author Dmytro Nosan
  * @author Stefano Cordio
+ * @author Venkata Naga Sai Srikanth Gollapudi
  */
 class ArchitectureCheckTests {
 
@@ -80,7 +72,7 @@ class ArchitectureCheckTests {
 
 	@BeforeEach
 	void setup(@TempDir Path projectDir) {
-		this.gradleBuild = new GradleBuild(projectDir).withNullMarkedEnabled(false);
+		this.gradleBuild = new GradleBuild(projectDir);
 	}
 
 	@ParameterizedTest(name = "{0}")
@@ -333,6 +325,76 @@ class ArchitectureCheckTests {
 	}
 
 	@Test
+	void whenConfigurationPropertiesUsesHashMapShouldFailAndWriteReport() throws IOException {
+		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "configurationproperties/hashmap", "annotations");
+		buildAndFail(this.gradleBuild.withDependencies(SPRING_CONTEXT).withConfigurationPropertiesAnnotation(),
+				Task.CHECK_ARCHITECTURE_MAIN, "should be initialized with java.util.LinkedHashMap");
+	}
+
+	@Test
+	void whenConfigurationPropertiesSourceUsesHashMapShouldFailAndWriteReport() throws IOException {
+		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "configurationpropertiessource/hashmap", "annotations");
+		buildAndFail(this.gradleBuild.withDependencies(SPRING_CONTEXT).withConfigurationPropertiesSourceAnnotation(),
+				Task.CHECK_ARCHITECTURE_MAIN, "should be initialized with java.util.LinkedHashMap");
+	}
+
+	@Test
+	void whenConfigurationPropertiesUsesHashSetShouldFailAndWriteReport() throws IOException {
+		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "configurationproperties/hashset", "annotations");
+		buildAndFail(this.gradleBuild.withDependencies(SPRING_CONTEXT).withConfigurationPropertiesAnnotation(),
+				Task.CHECK_ARCHITECTURE_MAIN, "should be initialized with java.util.LinkedHashSet");
+	}
+
+	@Test
+	void whenConfigurationPropertiesSourceUsesHashSetShouldFailAndWriteReport() throws IOException {
+		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "configurationpropertiessource/hashset", "annotations");
+		buildAndFail(this.gradleBuild.withDependencies(SPRING_CONTEXT).withConfigurationPropertiesSourceAnnotation(),
+				Task.CHECK_ARCHITECTURE_MAIN, "should be initialized with java.util.LinkedHashSet");
+	}
+
+	@Test
+	void whenConfigurationPropertiesUsesLinkedHashMapShouldSucceedAndWriteEmptyReport() throws IOException {
+		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "configurationproperties/linkedhashmap", "annotations");
+		build(this.gradleBuild.withDependencies(SPRING_CONTEXT).withConfigurationPropertiesAnnotation(),
+				Task.CHECK_ARCHITECTURE_MAIN);
+	}
+
+	@Test
+	void whenConfigurationPropertiesSourceUsesLinkedHashMapShouldSucceedAndWriteEmptyReport() throws IOException {
+		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "configurationpropertiessource/linkedhashmap", "annotations");
+		build(this.gradleBuild.withDependencies(SPRING_CONTEXT).withConfigurationPropertiesSourceAnnotation(),
+				Task.CHECK_ARCHITECTURE_MAIN);
+	}
+
+	@Test
+	void whenConfigurationPropertiesUsesEnumMapShouldSucceedAndWriteEmptyReport() throws IOException {
+		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "configurationproperties/enummap", "annotations");
+		build(this.gradleBuild.withDependencies(SPRING_CONTEXT).withConfigurationPropertiesAnnotation(),
+				Task.CHECK_ARCHITECTURE_MAIN);
+	}
+
+	@Test
+	void whenConfigurationPropertiesSourceUsesEnumMapShouldSucceedAndWriteEmptyReport() throws IOException {
+		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "configurationpropertiessource/enummap", "annotations");
+		build(this.gradleBuild.withDependencies(SPRING_CONTEXT).withConfigurationPropertiesSourceAnnotation(),
+				Task.CHECK_ARCHITECTURE_MAIN);
+	}
+
+	@Test
+	void whenConfigurationPropertiesUsesLinkedHashSetShouldSucceedAndWriteEmptyReport() throws IOException {
+		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "configurationproperties/linkedhashset", "annotations");
+		build(this.gradleBuild.withDependencies(SPRING_CONTEXT).withConfigurationPropertiesAnnotation(),
+				Task.CHECK_ARCHITECTURE_MAIN);
+	}
+
+	@Test
+	void whenConfigurationPropertiesSourceUsesLinkedHashSetShouldSucceedAndWriteEmptyReport() throws IOException {
+		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "configurationpropertiessource/linkedhashset", "annotations");
+		build(this.gradleBuild.withDependencies(SPRING_CONTEXT).withConfigurationPropertiesSourceAnnotation(),
+				Task.CHECK_ARCHITECTURE_MAIN);
+	}
+
+	@Test
 	void whenConfigurationPropertiesBindingBeanMethodIsNotStaticShouldFailAndWriteReport() throws IOException {
 		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "configurationproperties/bindingnonstatic", "annotations");
 		buildAndFail(this.gradleBuild.withDependencies(SPRING_CONTEXT).withConfigurationPropertiesBindingAnnotation(),
@@ -383,28 +445,6 @@ class ArchitectureCheckTests {
 	void whenBeanMethodExposesNonPrivateTypeShouldSucceedAndWriteEmptyReport(Task task) throws IOException {
 		prepareTask(task, "beans/regular");
 		build(this.gradleBuild.withDependencies(SPRING_CONTEXT), task);
-	}
-
-	@Test
-	void whenPackageIsNotAnnotatedWithNullMarkedWithMainSourcesShouldFailAndWriteEmptyReport() throws IOException {
-		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "nullmarked/notannotated");
-		buildAndFail(this.gradleBuild.withNullMarkedEnabled(true), Task.CHECK_ARCHITECTURE_MAIN,
-				"Package org.springframework.boot.build.architecture.nullmarked.notannotated is not annotated with @NullMarked");
-	}
-
-	@Test
-	void whenPackageIsIgnoredAndNotAnnotatedWithNullMarkedWithMainSourcesShouldSucceedAndWriteEmptyReport()
-			throws IOException {
-		prepareTask(Task.CHECK_ARCHITECTURE_MAIN, "nullmarked/notannotated");
-		build(this.gradleBuild.withNullMarkedEnabled(true)
-			.withNullMarkedIgnoredPackages("org.springframework.boot.build.architecture.nullmarked.notannotated"),
-				Task.CHECK_ARCHITECTURE_MAIN);
-	}
-
-	@Test
-	void whenPackageIsNotAnnotatedWithNullMarkedWithTestSourcesShouldSucceedAndWriteEmptyReport() throws IOException {
-		prepareTask(Task.CHECK_ARCHITECTURE_TEST, "nullmarked/notannotated");
-		build(this.gradleBuild.withNullMarkedEnabled(true), Task.CHECK_ARCHITECTURE_TEST);
 	}
 
 	@Test
@@ -555,8 +595,6 @@ class ArchitectureCheckTests {
 
 		private final Set<String> dependencies = new LinkedHashSet<>();
 
-		private NullMarkedExtension nullMarkedExtension;
-
 		private final Map<Task, TaskConfiguration> taskConfigurations = new LinkedHashMap<>();
 
 		private GradleBuild(Path projectDir) {
@@ -593,6 +631,12 @@ class ArchitectureCheckTests {
 			return this;
 		}
 
+		GradleBuild withConfigurationPropertiesSourceAnnotation() {
+			configureTasks(ArchitectureCheckAnnotation.CONFIGURATION_PROPERTIES_SOURCE.name(),
+					TestConfigurationPropertiesSource.class.getName());
+			return this;
+		}
+
 		GradleBuild withConfigurationPropertiesBindingAnnotation() {
 			configureTasks(ArchitectureCheckAnnotation.CONFIGURATION_PROPERTIES_BINDING.name(),
 					TestConfigurationPropertiesBinding.class.getName());
@@ -605,16 +649,6 @@ class ArchitectureCheckTests {
 			return this;
 		}
 
-		GradleBuild withNullMarkedEnabled(Boolean enabled) {
-			configureNullMarkedExtension((nullMarked) -> nullMarked.withEnabled(enabled));
-			return this;
-		}
-
-		GradleBuild withNullMarkedIgnoredPackages(String... ignorePackages) {
-			configureNullMarkedExtension((nullMarked) -> nullMarked.withIgnoredPackages(ignorePackages));
-			return this;
-		}
-
 		private void configureTasks(String annotationName, String annotationClass) {
 			for (Task task : Task.values()) {
 				configureTask(task, (configuration) -> configuration.withAnnotation(annotationName, annotationClass));
@@ -624,14 +658,6 @@ class ArchitectureCheckTests {
 		private void configureTask(Task task, UnaryOperator<TaskConfiguration> configurer) {
 			this.taskConfigurations.computeIfAbsent(task, (key) -> new TaskConfiguration(null, null));
 			this.taskConfigurations.compute(task, (key, value) -> configurer.apply(value));
-		}
-
-		private void configureNullMarkedExtension(UnaryOperator<NullMarkedExtension> configurer) {
-			NullMarkedExtension nullMarkedExtension = this.nullMarkedExtension;
-			if (nullMarkedExtension == null) {
-				nullMarkedExtension = new NullMarkedExtension(null, null);
-			}
-			this.nullMarkedExtension = configurer.apply(nullMarkedExtension);
 		}
 
 		GradleBuild withDependencies(String... dependencies) {
@@ -654,9 +680,21 @@ class ArchitectureCheckTests {
 				.append("    id 'java'\n")
 				.append("    id 'org.springframework.boot.architecture'\n")
 				.append("}\n\n")
-				.append("repositories {\n")
-				.append("    mavenCentral()\n")
-				.append("}\n\n")
+				.append("repositories {\n");
+			String mavenCentralMirrorUrl = System.getenv("MAVEN_CENTRAL_MIRROR_URL");
+			if (mavenCentralMirrorUrl != null) {
+				buildFile.append("    maven {\n")
+					.append("        url = \"" + mavenCentralMirrorUrl + "\"\n")
+					.append("        credentials {\n")
+					.append("            username = \"" + System.getenv("MAVEN_CENTRAL_MIRROR_USERNAME") + "\"\n")
+					.append("            password = \"" + System.getenv("MAVEN_CENTRAL_MIRROR_PASSWORD") + "\"\n")
+					.append("        }\n")
+					.append("    }\n");
+			}
+			else {
+				buildFile.append("    mavenCentral()");
+			}
+			buildFile.append("}\n\n")
 				.append("java {\n")
 				.append("    sourceCompatibility = '17'\n")
 				.append("    targetCompatibility = '17'\n")
@@ -680,23 +718,6 @@ class ArchitectureCheckTests {
 				}
 				buildFile.append("\n}\n");
 			});
-			NullMarkedExtension nullMarkedExtension = this.nullMarkedExtension;
-			if (nullMarkedExtension != null) {
-				buildFile.append("architectureCheck {");
-				buildFile.append("\n    nullMarked {");
-				if (nullMarkedExtension.enabled() != null) {
-					buildFile.append("\n        enabled = ").append(nullMarkedExtension.enabled());
-				}
-				if (!CollectionUtils.isEmpty(nullMarkedExtension.ignoredPackages())) {
-					buildFile.append("\n        ignoredPackages = ")
-						.append(nullMarkedExtension.ignoredPackages()
-							.stream()
-							.map(StringUtils::quote)
-							.collect(Collectors.joining(",", "[", "]")));
-				}
-				buildFile.append("\n     }");
-				buildFile.append("\n}\n\n");
-			}
 			Files.writeString(this.projectDir.resolve("build.gradle"), buildFile, StandardCharsets.UTF_8);
 			return GradleRunner.create()
 				.withProjectDir(this.projectDir.toFile())
@@ -711,16 +732,23 @@ class ArchitectureCheckTests {
 				.collect(Collectors.joining(", ", "[", "]"));
 		}
 
-		private record NullMarkedExtension(Boolean enabled, Set<String> ignoredPackages) {
-
-			private NullMarkedExtension withEnabled(Boolean enabled) {
-				return new NullMarkedExtension(enabled, this.ignoredPackages);
+		private String repositoriesConfiguration() {
+			StringWriter configuration = new StringWriter();
+			PrintWriter out = new PrintWriter(configuration);
+			String mavenCentralMirrorUrl = System.getenv("MAVEN_CENTRAL_MIRROR_URL");
+			if (mavenCentralMirrorUrl != null) {
+				out.println("	maven {");
+				out.println("		url = \"" + mavenCentralMirrorUrl + "\"");
+				out.println("		credentials {");
+				out.println("			username = \"" + System.getenv("MAVEN_CENTRAL_MIRROR_USERNAME") + "\"");
+				out.println("			password = \"" + System.getenv("MAVEN_CENTRAL_MIRROR_PASSWORD") + "\"");
+				out.println("		}");
+				out.println("	}");
 			}
-
-			private NullMarkedExtension withIgnoredPackages(String... ignoredPackages) {
-				return new NullMarkedExtension(this.enabled, new LinkedHashSet<>(Arrays.asList(ignoredPackages)));
+			else {
+				out.println("	mavenCentral()");
 			}
-
+			return configuration.toString();
 		}
 
 		private record TaskConfiguration(Boolean prohibitObjectsRequireNonNull, Map<String, String> annotations) {

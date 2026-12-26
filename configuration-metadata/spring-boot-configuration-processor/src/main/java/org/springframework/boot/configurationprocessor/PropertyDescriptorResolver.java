@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.configurationprocessor;
@@ -20,6 +9,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import javax.lang.model.element.AnnotationMirror;
@@ -31,6 +21,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
+import javax.tools.Diagnostic.Kind;
 
 import org.springframework.boot.configurationprocessor.ConfigurationPropertiesSourceResolver.SourceMetadata;
 
@@ -149,13 +140,28 @@ class PropertyDescriptorResolver {
 	}
 
 	private void register(Map<String, PropertyDescriptor> candidates, PropertyDescriptor descriptor) {
-		if (!candidates.containsKey(descriptor.getName()) && isCandidate(descriptor)) {
+		if (!isCandidate(descriptor)) {
+			return;
+		}
+		PropertyDescriptor existing = candidates.get(descriptor.getName());
+		if (existing == null) {
 			candidates.put(descriptor.getName(), descriptor);
+		}
+		else if (isDistinctDescriptor(existing, descriptor)) {
+			this.environment.getMessager()
+				.printMessage(Kind.ERROR,
+						"Property name '%s' maps to distinct properties in type %s".formatted(descriptor.getName(),
+								this.environment.getTypeUtils().getQualifiedName(descriptor.getDeclaringElement())));
 		}
 	}
 
 	private boolean isCandidate(PropertyDescriptor descriptor) {
 		return descriptor.isProperty(this.environment) || descriptor.isNested(this.environment);
+	}
+
+	private boolean isDistinctDescriptor(PropertyDescriptor existing, PropertyDescriptor candidate) {
+		return Objects.equals(existing.getClass(), candidate.getClass())
+				&& !Objects.equals(existing.getSourceElement(), candidate.getSourceElement());
 	}
 
 	/**

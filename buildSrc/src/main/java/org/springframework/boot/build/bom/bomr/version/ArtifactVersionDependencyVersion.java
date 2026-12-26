@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build.bom.bomr.version;
@@ -112,17 +101,24 @@ class ArtifactVersionDependencyVersion extends AbstractDependencyVersion {
 				&& this.artifactVersion.getIncrementalVersion() == other.getIncrementalVersion();
 	}
 
-	private boolean isSnapshot() {
+	protected boolean isSnapshot() {
 		return "SNAPSHOT".equals(this.artifactVersion.getQualifier())
 				|| "BUILD".equals(this.artifactVersion.getQualifier());
 	}
 
+	/**
+	 * Return the version of the release this version is for, without any qualifier.
+	 * @return the release version
+	 */
+	protected String getReleaseVersion() {
+		return this.artifactVersion.getMajorVersion() + "." + this.artifactVersion.getMinorVersion() + "."
+				+ this.artifactVersion.getIncrementalVersion();
+	}
+
 	@Override
 	public boolean isSnapshotFor(DependencyVersion candidate) {
-		if (!isSnapshot() || !(candidate instanceof ArtifactVersionDependencyVersion)) {
-			return false;
-		}
-		return sameMajorMinorIncremental(((ArtifactVersionDependencyVersion) candidate).artifactVersion);
+		return isSnapshot() && candidate instanceof ArtifactVersionDependencyVersion other
+				&& getReleaseVersion().equals(other.getReleaseVersion());
 	}
 
 	@Override

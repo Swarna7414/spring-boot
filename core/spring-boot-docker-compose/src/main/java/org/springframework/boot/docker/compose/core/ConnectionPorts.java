@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.docker.compose.core;
@@ -37,9 +26,57 @@ public interface ConnectionPorts {
 	 * service (e.g. port 80 for HTTP)
 	 * @return the host port. This can be an ephemeral port that is different from the
 	 * container port
-	 * @throws IllegalStateException if the container port is not mapped
+	 * @throws IllegalStateException if the container port is not mapped or if the port is
+	 * mapped for multiple protocols.
+	 * @deprecated since 4.0.11 for removal in 4.4.0 in favor of {@link #get(int, String)}
 	 */
+	@Deprecated(since = "4.0.11", forRemoval = true)
 	int get(int containerPort);
+
+	/**
+	 * Return the host port mapped to the given TCP container port.
+	 * @param containerPort the container port. This is usually the standard port for the
+	 * service (e.g. port 80 for HTTP)
+	 * @return the host port. This can be an ephemeral port that is different from the
+	 * container port
+	 * @throws IllegalStateException if the container port is not mapped or if the port is
+	 * mapped for a different protocol.
+	 * @since 4.0.11
+	 * @see #get(int, String)
+	 */
+	default int getTcp(int containerPort) {
+		return get(containerPort, "tcp");
+	}
+
+	/**
+	 * Return the host port mapped to the given UDP container port.
+	 * @param containerPort the container port. This is usually the standard port for the
+	 * service (e.g. port 80 for HTTP)
+	 * @return the host port. This can be an ephemeral port that is different from the
+	 * container port
+	 * @throws IllegalStateException if the container port is not mapped or if the port is
+	 * mapped for a different protocol.
+	 * @since 4.0.11
+	 * @see #get(int, String)
+	 */
+	default int getUdp(int containerPort) {
+		return get(containerPort, "udp");
+	}
+
+	/**
+	 * Return the host port mapped to the given container port.
+	 * @param containerPort the container port. This is usually the standard port for the
+	 * service (e.g. port 80 for HTTP)
+	 * @param protocol the connection protocol
+	 * @return the host port. This can be an ephemeral port that is different from the
+	 * container port
+	 * @throws IllegalStateException if the container port is not mapped or if the port is
+	 * mapped for a different protocol.
+	 * @since 4.0.11
+	 * @see #getTcp(int)
+	 * @see #getUdp(int)
+	 */
+	int get(int containerPort, String protocol);
 
 	/**
 	 * Return all host ports in use.

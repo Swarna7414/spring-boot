@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.maven;
@@ -36,8 +25,9 @@ import org.springframework.boot.buildpack.platform.docker.type.Binding;
 import org.springframework.boot.buildpack.platform.docker.type.ImageReference;
 import org.springframework.boot.buildpack.platform.io.Owner;
 import org.springframework.boot.buildpack.platform.io.TarArchive;
-import org.springframework.boot.maven.CacheInfo.BindCacheInfo;
-import org.springframework.boot.maven.CacheInfo.VolumeCacheInfo;
+import org.springframework.boot.maven.CacheInfo.ImageCacheInfo;
+import org.springframework.boot.maven.LocalCacheInfo.BindCacheInfo;
+import org.springframework.boot.maven.LocalCacheInfo.VolumeCacheInfo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -72,7 +62,7 @@ class ImageTests {
 	void getBuildRequestWhenNoCustomizationsUsesDefaults() {
 		BuildRequest request = new Image().getBuildRequest(createArtifact(), mockApplicationContent());
 		assertThat(request.getName()).hasToString("docker.io/library/my-app:0.0.1-SNAPSHOT");
-		assertThat(request.getBuilder().toString()).contains("paketobuildpacks/builder-noble-java-tiny");
+		assertThat(request.getBuilder().toString()).contains("paketobuildpacks/ubuntu-resolute-builder");
 		assertThat(request.isTrustBuilder()).isTrue();
 		assertThat(request.getRunImage()).isNull();
 		assertThat(request.getEnv()).isEmpty();
@@ -110,7 +100,7 @@ class ImageTests {
 		Image image = new Image();
 		image.trustBuilder = false;
 		BuildRequest request = image.getBuildRequest(createArtifact(), mockApplicationContent());
-		assertThat(request.getBuilder().toString()).contains("paketobuildpacks/builder-noble-java-tiny");
+		assertThat(request.getBuilder().toString()).contains("paketobuildpacks/ubuntu-resolute-builder");
 		assertThat(request.isTrustBuilder()).isFalse();
 	}
 
@@ -200,7 +190,7 @@ class ImageTests {
 	@Test
 	void getBuildRequestWhenHasBuildWorkspaceVolumeUsesWorkspace() {
 		Image image = new Image();
-		image.buildWorkspace = CacheInfo.fromVolume(new VolumeCacheInfo("build-work-vol"));
+		image.buildWorkspace = LocalCacheInfo.fromVolume(new VolumeCacheInfo("build-work-vol"));
 		BuildRequest request = image.getBuildRequest(createArtifact(), mockApplicationContent());
 		assertThat(request.getBuildWorkspace()).isEqualTo(Cache.volume("build-work-vol"));
 	}
@@ -216,7 +206,7 @@ class ImageTests {
 	@Test
 	void getBuildRequestWhenHasLaunchCacheVolumeUsesCache() {
 		Image image = new Image();
-		image.launchCache = CacheInfo.fromVolume(new VolumeCacheInfo("launch-cache-vol"));
+		image.launchCache = LocalCacheInfo.fromVolume(new VolumeCacheInfo("launch-cache-vol"));
 		BuildRequest request = image.getBuildRequest(createArtifact(), mockApplicationContent());
 		assertThat(request.getLaunchCache()).isEqualTo(Cache.volume("launch-cache-vol"));
 	}
@@ -224,7 +214,7 @@ class ImageTests {
 	@Test
 	void getBuildRequestWhenHasBuildWorkspaceBindUsesWorkspace() {
 		Image image = new Image();
-		image.buildWorkspace = CacheInfo.fromBind(new BindCacheInfo("build-work-dir"));
+		image.buildWorkspace = LocalCacheInfo.fromBind(new BindCacheInfo("build-work-dir"));
 		BuildRequest request = image.getBuildRequest(createArtifact(), mockApplicationContent());
 		assertThat(request.getBuildWorkspace()).isEqualTo(Cache.bind("build-work-dir"));
 	}
@@ -240,9 +230,17 @@ class ImageTests {
 	@Test
 	void getBuildRequestWhenHasLaunchCacheBindUsesCache() {
 		Image image = new Image();
-		image.launchCache = CacheInfo.fromBind(new BindCacheInfo("launch-cache-dir"));
+		image.launchCache = LocalCacheInfo.fromBind(new BindCacheInfo("launch-cache-dir"));
 		BuildRequest request = image.getBuildRequest(createArtifact(), mockApplicationContent());
 		assertThat(request.getLaunchCache()).isEqualTo(Cache.bind("launch-cache-dir"));
+	}
+
+	@Test
+	void getBuildRequestWhenHasBuildCacheImageUsesCache() {
+		Image image = new Image();
+		image.buildCache = CacheInfo.fromImage(new ImageCacheInfo("build-cache-image"));
+		BuildRequest request = image.getBuildRequest(createArtifact(), mockApplicationContent());
+		assertThat(request.getBuildCache()).isEqualTo(Cache.image("build-cache-image"));
 	}
 
 	@Test

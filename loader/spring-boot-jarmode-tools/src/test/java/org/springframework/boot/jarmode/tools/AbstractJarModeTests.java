@@ -1,27 +1,18 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jarmode.tools;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -52,7 +43,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 abstract class AbstractJarModeTests {
 
 	@TempDir
-	@SuppressWarnings("NullAway.Init")
 	File tempDir;
 
 	Manifest createManifest(String... entries) {
@@ -78,20 +68,21 @@ abstract class AbstractJarModeTests {
 
 	File createArchive(Manifest manifest, @Nullable Instant creationTime, @Nullable Instant lastModifiedTime,
 			@Nullable Instant lastAccessTime, String... entries) throws IOException {
+		return createArchive("test.jar", manifest, creationTime, lastModifiedTime, lastAccessTime, entries);
+	}
+
+	File createArchive(String filename, Manifest manifest, @Nullable Instant creationTime,
+			@Nullable Instant lastModifiedTime, @Nullable Instant lastAccessTime, String... entries)
+			throws IOException {
 		Assert.state(entries.length % 2 == 0, "Entries must be key value pairs");
-		File file = new File(this.tempDir, "test.jar");
-		try (JarOutputStream jar = new JarOutputStream(new FileOutputStream(file), manifest)) {
+		File file = new File(this.tempDir, filename);
+		try (JarOutputStream jar = new JarOutputStream(new FileOutputStream(file))) {
+			ZipEntry manifestEntry = createEntry(JarFile.MANIFEST_NAME, creationTime, lastModifiedTime, lastAccessTime);
+			jar.putNextEntry(manifestEntry);
+			manifest.write(new BufferedOutputStream(jar));
+			jar.closeEntry();
 			for (int i = 0; i < entries.length; i += 2) {
-				ZipEntry entry = new ZipEntry(entries[i]);
-				if (creationTime != null) {
-					entry.setCreationTime(FileTime.from(creationTime));
-				}
-				if (lastModifiedTime != null) {
-					entry.setLastModifiedTime(FileTime.from(lastModifiedTime));
-				}
-				if (lastAccessTime != null) {
-					entry.setLastAccessTime(FileTime.from(lastAccessTime));
-				}
+				ZipEntry entry = createEntry(entries[i], creationTime, lastModifiedTime, lastAccessTime);
 				jar.putNextEntry(entry);
 				String resource = entries[i + 1];
 				if (resource != null) {
@@ -103,7 +94,28 @@ abstract class AbstractJarModeTests {
 				jar.closeEntry();
 			}
 		}
+		Files.getFileAttributeView(file.toPath(), BasicFileAttributeView.class)
+			.setTimes(asFileTime(lastModifiedTime), asFileTime(lastAccessTime), asFileTime(creationTime));
 		return file;
+	}
+
+	private @Nullable FileTime asFileTime(@Nullable Instant instant) {
+		return (instant != null) ? FileTime.from(instant) : null;
+	}
+
+	private ZipEntry createEntry(String name, @Nullable Instant creationTime, @Nullable Instant lastModifiedTime,
+			@Nullable Instant lastAccessTime) {
+		ZipEntry entry = new ZipEntry(name);
+		if (creationTime != null) {
+			entry.setCreationTime(FileTime.from(creationTime));
+		}
+		if (lastModifiedTime != null) {
+			entry.setLastModifiedTime(FileTime.from(lastModifiedTime));
+		}
+		if (lastAccessTime != null) {
+			entry.setLastAccessTime(FileTime.from(lastAccessTime));
+		}
+		return entry;
 	}
 
 	TestPrintStream runCommand(CommandFactory<?> commandFactory, File archive, String... arguments) {

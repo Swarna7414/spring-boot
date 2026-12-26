@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.web.server.autoconfigure.reactive;
@@ -45,7 +34,6 @@ import static org.mockito.Mockito.mock;
  * @author Madhura Bhave
  * @author Scott Frederick
  */
-// @DirtiesUrlFactories
 public abstract class AbstractReactiveWebServerAutoConfigurationTests {
 
 	private final ReactiveWebApplicationContextRunner mockServerRunner;
@@ -65,16 +53,17 @@ public abstract class AbstractReactiveWebServerAutoConfigurationTests {
 	void createFromConfigClass() {
 		this.mockServerRunner.withUserConfiguration(MockWebServerConfiguration.class, HttpHandlerConfiguration.class)
 			.run((context) -> {
-				assertThat(context.getBeansOfType(ReactiveWebServerFactory.class)).hasSize(1);
-				assertThat(context.getBeansOfType(WebServerFactoryCustomizer.class)).hasSizeGreaterThanOrEqualTo(1);
-				assertThat(context.getBeansOfType(ReactiveWebServerFactoryCustomizer.class)).hasSize(1);
+				assertThat(context).hasSingleBean(ReactiveWebServerFactory.class);
+				assertThat(context).getBeans(WebServerFactoryCustomizer.class).hasSizeGreaterThanOrEqualTo(1);
+				assertThat(context).hasSingleBean(ReactiveWebServerFactoryCustomizer.class);
 			});
 	}
 
 	@Test
 	void missingHttpHandler() {
 		this.mockServerRunner.withUserConfiguration(MockWebServerConfiguration.class)
-			.run((context) -> assertThat(context.getStartupFailure()).isInstanceOf(ApplicationContextException.class)
+			.run((context) -> assertThat(context).getFailure()
+				.isInstanceOf(ApplicationContextException.class)
 				.rootCause()
 				.hasMessageContaining("missing HttpHandler bean"));
 	}
@@ -84,7 +73,8 @@ public abstract class AbstractReactiveWebServerAutoConfigurationTests {
 		this.mockServerRunner
 			.withUserConfiguration(MockWebServerConfiguration.class, HttpHandlerConfiguration.class,
 					TooManyHttpHandlers.class)
-			.run((context) -> assertThat(context.getStartupFailure()).isInstanceOf(ApplicationContextException.class)
+			.run((context) -> assertThat(context).getFailure()
+				.isInstanceOf(ApplicationContextException.class)
 				.rootCause()
 				.hasMessageContaining("multiple HttpHandler beans : httpHandler,additionalHttpHandler"));
 	}
@@ -105,24 +95,23 @@ public abstract class AbstractReactiveWebServerAutoConfigurationTests {
 					() -> (WebServerFactoryCustomizer<ConfigurableWebServerFactory>) (factory) -> factory
 						.setSslBundles(new DefaultSslBundleRegistry()))
 			.withPropertyValues("server.ssl.bundle=test-bundle")
-			.run((context) -> {
-				assertThat(context).hasFailed();
-				assertThat(context.getStartupFailure().getCause()).isInstanceOf(NoSuchSslBundleException.class)
-					.withFailMessage("test");
-			});
+			.run((context) -> assertThat(context).getFailure()
+				.cause()
+				.isInstanceOf(NoSuchSslBundleException.class)
+				.hasMessage("SSL bundle name 'test-bundle' cannot be found"));
 	}
 
 	@Test
 	void forwardedHeaderTransformerShouldBeConfigured() {
 		this.mockServerRunner.withUserConfiguration(HttpHandlerConfiguration.class)
-			.withPropertyValues("server.forward-headers-strategy=framework", "server.port=0")
+			.withPropertyValues("server.request.header.forwarded.strategy=framework", "server.port=0")
 			.run((context) -> assertThat(context).hasSingleBean(ForwardedHeaderTransformer.class));
 	}
 
 	@Test
 	void forwardedHeaderTransformerWhenStrategyNotFilterShouldNotBeConfigured() {
 		this.mockServerRunner.withUserConfiguration(HttpHandlerConfiguration.class)
-			.withPropertyValues("server.forward-headers-strategy=native", "server.port=0")
+			.withPropertyValues("server.request.header.forwarded.strategy=web-server", "server.port=0")
 			.run((context) -> assertThat(context).doesNotHaveBean(ForwardedHeaderTransformer.class));
 	}
 
@@ -130,7 +119,7 @@ public abstract class AbstractReactiveWebServerAutoConfigurationTests {
 	void forwardedHeaderTransformerWhenAlreadyRegisteredShouldBackOff() {
 		this.mockServerRunner
 			.withUserConfiguration(ForwardedHeaderTransformerConfiguration.class, HttpHandlerConfiguration.class)
-			.withPropertyValues("server.forward-headers-strategy=framework", "server.port=0")
+			.withPropertyValues("server.request.header.forwarded.strategy=framework", "server.port=0")
 			.run((context) -> assertThat(context).hasSingleBean(ForwardedHeaderTransformer.class));
 	}
 
@@ -179,7 +168,7 @@ public abstract class AbstractReactiveWebServerAutoConfigurationTests {
 
 		@Bean
 		ForwardedHeaderTransformer testForwardedHeaderTransformer() {
-			return new ForwardedHeaderTransformer();
+			return new ForwardedHeaderTransformer(false);
 		}
 
 	}

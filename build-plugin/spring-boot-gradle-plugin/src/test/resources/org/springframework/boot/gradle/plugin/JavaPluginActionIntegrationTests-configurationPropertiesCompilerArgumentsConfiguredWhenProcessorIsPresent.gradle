@@ -1,0 +1,23 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+plugins {
+	id 'java'
+	id 'org.springframework.boot' version '{version}'
+}
+
+repositories {
+	flatDir { dirs 'libs' }
+}
+
+dependencies {
+	annotationProcessor(':spring-boot-configuration-processor:1.2.3')
+}
+
+compileJava {
+	doLast {
+		println "${name} compiler args: ${options.compilerArgs}"
+	}
+}

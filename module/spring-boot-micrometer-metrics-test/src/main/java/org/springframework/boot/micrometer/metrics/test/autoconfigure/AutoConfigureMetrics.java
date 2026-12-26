@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.metrics.test.autoconfigure;
@@ -36,6 +25,7 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
  * an {@link ObservationRegistry} are added to the application context.
  *
  * @author Moritz Halbritter
+ * @author Lordwill Kandiro
  * @since 4.0.0
  */
 @Target(ElementType.TYPE)
@@ -50,5 +40,15 @@ public @interface AutoConfigureMetrics {
 	 * @return whether metrics should be reported to external systems in the test
 	 */
 	boolean export() default true;
+
+	/**
+	 * Whether {@link MeterRegistry meter registries} should be added to Micrometer's
+	 * {@link io.micrometer.core.instrument.Metrics#globalRegistry global registry} in the
+	 * test. If {@code management.metrics.use-global-registry} has been set explicitly,
+	 * its value is used and this attribute has no effect.
+	 * @return whether the global registry should be used in the test
+	 * @since 4.2.0
+	 */
+	boolean useGlobalRegistry() default false;
 
 }

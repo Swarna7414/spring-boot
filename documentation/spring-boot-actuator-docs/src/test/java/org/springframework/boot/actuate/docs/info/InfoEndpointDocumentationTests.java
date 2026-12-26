@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.actuate.docs.info;
@@ -103,6 +92,18 @@ class InfoEndpointDocumentationTests extends MockMvcEndpointDocumentationTests {
 				fieldWithPath("pid").description("Process ID.").type(JsonFieldType.NUMBER),
 				fieldWithPath("parentPid").description("Parent Process ID (or -1).").type(JsonFieldType.NUMBER),
 				fieldWithPath("owner").description("Process owner.").type(JsonFieldType.STRING),
+				fieldWithPath("uptime").description("Process uptime, if available.")
+					.optional()
+					.type(JsonFieldType.STRING),
+				fieldWithPath("startTime").description("Process start time, if available.")
+					.optional()
+					.type(JsonFieldType.STRING),
+				fieldWithPath("currentTime").description("Current time known by the process.")
+					.type(JsonFieldType.STRING),
+				fieldWithPath("timezone").description("Process timezone.").type(JsonFieldType.STRING),
+				fieldWithPath("locale").description("Process locale.").type(JsonFieldType.STRING),
+				fieldWithPath("workingDirectory").description("Working directory of the process.")
+					.type(JsonFieldType.STRING),
 				fieldWithPath("cpus").description("Number of CPUs available to the process.")
 					.type(JsonFieldType.NUMBER),
 				fieldWithPath("memory").description("Memory information."),
@@ -119,7 +120,7 @@ class InfoEndpointDocumentationTests extends MockMvcEndpointDocumentationTests {
 				fieldWithPath("memory.nonHeap.max")
 					.description("Maximum number of bytes that can be used by the JVM (or -1)."),
 				fieldWithPath("memory.garbageCollectors").description("Details for garbage collectors."),
-				fieldWithPath("memory.garbageCollectors[].name").description("Name of of the garbage collector."),
+				fieldWithPath("memory.garbageCollectors[].name").description("Name of the garbage collector."),
 				fieldWithPath("memory.garbageCollectors[].collectionCount")
 					.description("Total number of collections that have occurred."),
 				fieldWithPath("virtualThreads")
@@ -209,6 +210,42 @@ class InfoEndpointDocumentationTests extends MockMvcEndpointDocumentationTests {
 					.type(JsonFieldType.STRING),
 				fieldWithPath("bundles[].certificateChains[].certificates[].signatureAlgorithmName")
 					.description("Signature algorithm name.")
+					.type(JsonFieldType.STRING),
+				fieldWithPath("bundles[].trustStoreCertificateChains")
+					.description("Certificate chains in the trust store.")
+					.type(JsonFieldType.ARRAY),
+				fieldWithPath("bundles[].trustStoreCertificateChains[].alias")
+					.description("Alias of the certificate chain.")
+					.type(JsonFieldType.STRING),
+				fieldWithPath("bundles[].trustStoreCertificateChains[].certificates")
+					.description("Certificates in the chain.")
+					.type(JsonFieldType.ARRAY),
+				fieldWithPath("bundles[].trustStoreCertificateChains[].certificates[].subject")
+					.description("Subject of the certificate.")
+					.type(JsonFieldType.STRING),
+				fieldWithPath("bundles[].trustStoreCertificateChains[].certificates[].version")
+					.description("Version of the certificate.")
+					.type(JsonFieldType.STRING),
+				fieldWithPath("bundles[].trustStoreCertificateChains[].certificates[].issuer")
+					.description("Issuer of the certificate.")
+					.type(JsonFieldType.STRING),
+				fieldWithPath("bundles[].trustStoreCertificateChains[].certificates[].validityStarts")
+					.description("Certificate validity start date.")
+					.type(JsonFieldType.STRING),
+				fieldWithPath("bundles[].trustStoreCertificateChains[].certificates[].serialNumber")
+					.description("Serial number of the certificate.")
+					.type(JsonFieldType.STRING),
+				fieldWithPath("bundles[].trustStoreCertificateChains[].certificates[].validityEnds")
+					.description("Certificate validity end date.")
+					.type(JsonFieldType.STRING),
+				fieldWithPath("bundles[].trustStoreCertificateChains[].certificates[].validity")
+					.description("Certificate validity information.")
+					.type(JsonFieldType.OBJECT),
+				fieldWithPath("bundles[].trustStoreCertificateChains[].certificates[].validity.status")
+					.description("Certificate validity status.")
+					.type(JsonFieldType.STRING),
+				fieldWithPath("bundles[].trustStoreCertificateChains[].certificates[].signatureAlgorithmName")
+					.description("Signature algorithm name.")
 					.type(JsonFieldType.STRING));
 	}
 
@@ -259,9 +296,9 @@ class InfoEndpointDocumentationTests extends MockMvcEndpointDocumentationTests {
 		@Bean
 		SslInfo sslInfo() {
 			DefaultSslBundleRegistry sslBundleRegistry = new DefaultSslBundleRegistry();
-			JksSslStoreDetails keyStoreDetails = JksSslStoreDetails.forLocation("classpath:test.p12")
+			JksSslStoreDetails storeDetails = JksSslStoreDetails.forLocation("classpath:test.p12")
 				.withPassword("secret");
-			SslStoreBundle sslStoreBundle = new JksSslStoreBundle(keyStoreDetails, null);
+			SslStoreBundle sslStoreBundle = new JksSslStoreBundle(storeDetails, storeDetails);
 			sslBundleRegistry.registerBundle("test-0", SslBundle.of(sslStoreBundle));
 			return new SslInfo(sslBundleRegistry);
 		}

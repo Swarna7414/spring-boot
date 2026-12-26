@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.health.autoconfigure.actuate.endpoint;
@@ -43,7 +32,7 @@ import static org.mockito.Mockito.mock;
 class AvailabilityProbesHealthEndpointGroupsPostProcessorTests {
 
 	private final AvailabilityProbesHealthEndpointGroupsPostProcessor postProcessor = new AvailabilityProbesHealthEndpointGroupsPostProcessor(
-			new MockEnvironment());
+			new MockEnvironment(), new HealthEndpointProperties());
 
 	@Test
 	void postProcessHealthEndpointGroupsWhenGroupsAlreadyContainedReturnsOriginal() {
@@ -102,7 +91,7 @@ class AvailabilityProbesHealthEndpointGroupsPostProcessorTests {
 		MockEnvironment environment = new MockEnvironment();
 		environment.setProperty("management.endpoint.health.probes.add-additional-paths", "true");
 		AvailabilityProbesHealthEndpointGroupsPostProcessor postProcessor = new AvailabilityProbesHealthEndpointGroupsPostProcessor(
-				environment);
+				environment, new HealthEndpointProperties());
 		HealthEndpointGroups postProcessed = postProcessor.postProcessHealthEndpointGroups(groups);
 		HealthEndpointGroup liveness = postProcessed.get("liveness");
 		assertThat(liveness).isNotNull();
@@ -120,7 +109,7 @@ class AvailabilityProbesHealthEndpointGroupsPostProcessorTests {
 			.willReturn(List.of("/one", "/two", "/three"));
 		MockEnvironment environment = new MockEnvironment();
 		AvailabilityProbesHealthEndpointGroupsPostProcessor postProcessor = new AvailabilityProbesHealthEndpointGroupsPostProcessor(
-				environment);
+				environment, new HealthEndpointProperties());
 		HealthEndpointGroups postProcessed = postProcessor.postProcessHealthEndpointGroups(groups);
 		assertThat(postProcessed).isInstanceOf(AdditionalPathsMapper.class);
 		AdditionalPathsMapper additionalPathsMapper = (AdditionalPathsMapper) postProcessed;
@@ -137,7 +126,7 @@ class AvailabilityProbesHealthEndpointGroupsPostProcessorTests {
 		MockEnvironment environment = new MockEnvironment();
 		environment.setProperty("management.endpoint.health.probes.add-additional-paths", "true");
 		AvailabilityProbesHealthEndpointGroupsPostProcessor postProcessor = new AvailabilityProbesHealthEndpointGroupsPostProcessor(
-				environment);
+				environment, new HealthEndpointProperties());
 		HealthEndpointGroups postProcessed = postProcessor.postProcessHealthEndpointGroups(groups);
 		assertThat(postProcessed).isInstanceOf(AdditionalPathsMapper.class);
 		AdditionalPathsMapper additionalPathsMapper = (AdditionalPathsMapper) postProcessed;
@@ -149,7 +138,7 @@ class AvailabilityProbesHealthEndpointGroupsPostProcessorTests {
 		MockEnvironment environment = new MockEnvironment();
 		environment.setProperty("management.endpoint.health.probes.add-additional-paths", value);
 		AvailabilityProbesHealthEndpointGroupsPostProcessor postProcessor = new AvailabilityProbesHealthEndpointGroupsPostProcessor(
-				environment);
+				environment, new HealthEndpointProperties());
 		HealthEndpointGroups groups = mock(HealthEndpointGroups.class);
 		return postProcessor.postProcessHealthEndpointGroups(groups);
 	}

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.restclient.test;
@@ -48,14 +37,16 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
  * Tests for {@link RootUriRequestExpectationManager}.
  *
  * @author Phillip Webb
+ * @deprecated since 4.2.0 for removal in 4.4.0
  */
 @ExtendWith(MockitoExtension.class)
+@Deprecated(since = "4.2.0", forRemoval = true)
+@SuppressWarnings("removal")
 class RootUriRequestExpectationManagerTests {
 
 	private final String uri = "https://example.com";
 
 	@Mock
-	@SuppressWarnings("NullAway.Init")
 	private RequestExpectationManager delegate;
 
 	private RootUriRequestExpectationManager manager;
@@ -141,8 +132,18 @@ class RootUriRequestExpectationManagerTests {
 	}
 
 	@Test
+	@SuppressWarnings("removal")
 	void forRestTemplateWhenUsingRootUriTemplateHandlerShouldReturnRootUriRequestExpectationManager() {
 		RestTemplate restTemplate = new RestTemplateBuilder().rootUri(this.uri).build();
+		RequestExpectationManager actual = RootUriRequestExpectationManager.forRestTemplate(restTemplate,
+				this.delegate);
+		assertThat(actual).isInstanceOf(RootUriRequestExpectationManager.class);
+		assertThat(actual).extracting("rootUri").isEqualTo(this.uri);
+	}
+
+	@Test
+	void forRestTemplateWhenUsingBaseUriTemplateHandlerShouldReturnRootUriRequestExpectationManager() {
+		RestTemplate restTemplate = new RestTemplateBuilder().baseUri(this.uri).build();
 		RequestExpectationManager actual = RootUriRequestExpectationManager.forRestTemplate(restTemplate,
 				this.delegate);
 		assertThat(actual).isInstanceOf(RootUriRequestExpectationManager.class);
@@ -158,8 +159,8 @@ class RootUriRequestExpectationManagerTests {
 	}
 
 	@Test
-	void boundRestTemplateShouldPrefixRootUri() {
-		RestTemplate restTemplate = new RestTemplateBuilder().rootUri("https://example.com").build();
+	void boundRestTemplateShouldPrefixBaseUri() {
+		RestTemplate restTemplate = new RestTemplateBuilder().baseUri("https://example.com").build();
 		MockRestServiceServer server = RootUriRequestExpectationManager.bindTo(restTemplate);
 		server.expect(requestTo("/hello")).andRespond(withSuccess());
 		restTemplate.getForEntity("/hello", String.class);
@@ -167,7 +168,7 @@ class RootUriRequestExpectationManagerTests {
 
 	@Test
 	void boundRestTemplateWhenUrlIncludesDomainShouldNotPrefixRootUri() {
-		RestTemplate restTemplate = new RestTemplateBuilder().rootUri("https://example.com").build();
+		RestTemplate restTemplate = new RestTemplateBuilder().baseUri("https://example.com").build();
 		MockRestServiceServer server = RootUriRequestExpectationManager.bindTo(restTemplate);
 		server.expect(requestTo("/hello")).andRespond(withSuccess());
 		assertThatExceptionOfType(AssertionError.class)

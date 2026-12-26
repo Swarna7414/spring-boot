@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.security.saml2.autoconfigure;
@@ -47,6 +36,7 @@ import org.springframework.security.saml2.provider.service.registration.RelyingP
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistration.Builder;
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrationRepository;
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrations;
+import org.springframework.security.saml2.provider.service.registration.Saml2MessageBinding;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 
@@ -60,6 +50,7 @@ import org.springframework.util.StringUtils;
  * @author Lasse Lindqvist
  * @author Lasse Wulff
  * @author Scott Frederick
+ * @author WooSeung Kim
  */
 @Configuration(proxyBeanMethods = false)
 @Conditional(RegistrationConfiguredCondition.class)
@@ -106,7 +97,10 @@ class Saml2RelyingPartyRegistrationConfiguration {
 					.forEach(credentials::add)));
 		builder.singleLogoutServiceLocation(properties.getSinglelogout().getUrl());
 		builder.singleLogoutServiceResponseLocation(properties.getSinglelogout().getResponseUrl());
-		builder.singleLogoutServiceBinding(properties.getSinglelogout().getBinding());
+		Saml2MessageBinding binding = properties.getSinglelogout().getBinding();
+		if (binding != null) {
+			builder.singleLogoutServiceBinding(binding);
+		}
 		builder.entityId(properties.getEntityId());
 		builder.nameIdFormat(properties.getNameIdFormat());
 		RelyingPartyRegistration registration = builder.build();
@@ -117,11 +111,13 @@ class Saml2RelyingPartyRegistrationConfiguration {
 
 	private RelyingPartyRegistration.Builder createBuilderUsingMetadata(AssertingParty properties) {
 		String requiredEntityId = properties.getEntityId();
-		Collection<Builder> candidates = RelyingPartyRegistrations
-			.collectionFromMetadataLocation(properties.getMetadataUri());
-		for (RelyingPartyRegistration.Builder candidate : candidates) {
-			if (requiredEntityId == null || requiredEntityId.equals(getEntityId(candidate))) {
-				return candidate;
+		String metadataUri = properties.getMetadataUri();
+		if (metadataUri != null) {
+			Collection<Builder> candidates = RelyingPartyRegistrations.collectionFromMetadataLocation(metadataUri);
+			for (RelyingPartyRegistration.Builder candidate : candidates) {
+				if (requiredEntityId == null || requiredEntityId.equals(getEntityId(candidate))) {
+					return candidate;
+				}
 			}
 		}
 		throw new IllegalStateException("No relying party with Entity ID '" + requiredEntityId + "' found");
@@ -188,7 +184,7 @@ class Saml2RelyingPartyRegistrationConfiguration {
 
 	private X509Certificate readCertificate(@Nullable Resource location) {
 		Assert.state(location != null, "No certificate location specified");
-		Assert.state(location.exists(), () -> "Certificate  location '" + location + "' does not exist");
+		Assert.state(location.exists(), () -> "Certificate location '" + location + "' does not exist");
 		try (InputStream inputStream = location.getInputStream()) {
 			PemContent pemContent = PemContent.load(inputStream);
 			List<X509Certificate> certificates = pemContent.getCertificates();

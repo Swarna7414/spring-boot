@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.context.properties.bind;
@@ -61,6 +50,8 @@ import org.springframework.util.Assert;
  * @author Stephane Nicoll
  * @author Phillip Webb
  * @author Scott Frederick
+ * @author Ondřej Světlík
+ * @author Wan bin yu
  */
 class ValueObjectBinder implements DataObjectBinder {
 
@@ -74,26 +65,31 @@ class ValueObjectBinder implements DataObjectBinder {
 
 	@Override
 	public <T> @Nullable T bind(ConfigurationPropertyName name, Bindable<T> target, Binder.Context context,
-			DataObjectPropertyBinder propertyBinder) {
+			DataObjectPropertyBinder propertyBinder, boolean fallbackToDefaultValue) {
 		ValueObject<T> valueObject = ValueObject.get(target, context, this.constructorProvider, Discoverer.LENIENT);
-		if (valueObject == null) {
-			return null;
+		if (valueObject != null) {
+			Class<?> targetType = target.getType().resolve();
+			Assert.state(targetType != null, "'targetType' must not be null");
+			context.pushConstructorBoundTypes(targetType);
+			List<ConstructorParameter> parameters = valueObject.getConstructorParameters();
+			List<@Nullable Object> args = new ArrayList<>(parameters.size());
+			boolean bound = false;
+			for (ConstructorParameter parameter : parameters) {
+				Object arg = parameter.bind(propertyBinder);
+				bound = bound || arg != null;
+				arg = (arg != null) ? arg : getDefaultValue(context, parameter);
+				args.add(arg);
+			}
+			context.clearConfigurationProperty();
+			context.popConstructorBoundTypes();
+			if (bound) {
+				return valueObject.instantiate(args);
+			}
 		}
-		Class<?> targetType = target.getType().resolve();
-		Assert.state(targetType != null, "'targetType' must not be null");
-		context.pushConstructorBoundTypes(targetType);
-		List<ConstructorParameter> parameters = valueObject.getConstructorParameters();
-		List<@Nullable Object> args = new ArrayList<>(parameters.size());
-		boolean bound = false;
-		for (ConstructorParameter parameter : parameters) {
-			Object arg = parameter.bind(propertyBinder);
-			bound = bound || arg != null;
-			arg = (arg != null) ? arg : getDefaultValue(context, parameter);
-			args.add(arg);
+		if (fallbackToDefaultValue) {
+			return getNewDefaultValueInstanceIfPossible(context, target.getType());
 		}
-		context.clearConfigurationProperty();
-		context.popConstructorBoundTypes();
-		return bound ? valueObject.instantiate(args) : null;
+		return null;
 	}
 
 	@Override
@@ -129,10 +125,20 @@ class ValueObjectBinder implements DataObjectBinder {
 				if (defaultValue.length == 0) {
 					return getNewDefaultValueInstanceIfPossible(context, type);
 				}
-				return convertDefaultValue(context.getConverter(), defaultValue, type, annotations);
+				return convertDefaultValue(context.getConverter(),
+						resolveDefaultValue(context.getPlaceholdersResolver(), defaultValue), type, annotations);
 			}
 		}
-		return null;
+		return context.getConverter().convert(null, type);
+	}
+
+	private String[] resolveDefaultValue(PlaceholdersResolver resolver, String[] defaultValue) {
+		String[] resolved = new String[defaultValue.length];
+		for (int i = 0; i < defaultValue.length; i++) {
+			Object value = resolver.resolvePlaceholders(defaultValue[i]);
+			resolved[i] = String.valueOf(value);
+		}
+		return resolved;
 	}
 
 	private <T> @Nullable T convertDefaultValue(BindConverter converter, String[] defaultValue, ResolvableType type,
@@ -333,7 +339,7 @@ class ValueObjectBinder implements DataObjectBinder {
 		@SuppressWarnings("unchecked")
 		static <T> @Nullable ValueObject<T> get(Constructor<?> bindConstructor, ResolvableType type,
 				ParameterNameDiscoverer parameterNameDiscoverer) {
-			@Nullable String @Nullable [] names = parameterNameDiscoverer.getParameterNames(bindConstructor);
+			@Nullable String[] names = parameterNameDiscoverer.getParameterNames(bindConstructor);
 			if (names == null) {
 				return null;
 			}
@@ -422,7 +428,7 @@ class ValueObjectBinder implements DataObjectBinder {
 
 		@Override
 		public @Nullable String @Nullable [] getParameterNames(Constructor<?> constructor) {
-			@Nullable String @Nullable [] names = this.delegate.getParameterNames(constructor);
+			@Nullable String[] names = this.delegate.getParameterNames(constructor);
 			if (names != null) {
 				return names;
 			}

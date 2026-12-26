@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.webmvc.autoconfigure;
@@ -28,6 +17,9 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
 
+import org.springframework.aot.hint.RuntimeHints;
+import org.springframework.aot.hint.RuntimeHintsRegistrar;
+import org.springframework.aot.hint.TypeReference;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
@@ -64,6 +56,7 @@ import org.springframework.boot.webmvc.autoconfigure.WebMvcProperties.Apiversion
 import org.springframework.boot.webmvc.autoconfigure.WebMvcProperties.Apiversion.Use;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcProperties.Format;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.EmbeddedValueResolverAware;
 import org.springframework.context.ResourceLoaderAware;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -80,10 +73,10 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverters.ServerBuilder;
 import org.springframework.lang.Contract;
-import org.springframework.util.AntPathMatcher;
 import org.springframework.util.Assert;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringValueResolver;
 import org.springframework.validation.DefaultMessageCodesResolver;
 import org.springframework.validation.MessageCodesResolver;
 import org.springframework.validation.Validator;
@@ -111,7 +104,6 @@ import org.springframework.web.servlet.config.annotation.AsyncSupportConfigurer;
 import org.springframework.web.servlet.config.annotation.ContentNegotiationConfigurer;
 import org.springframework.web.servlet.config.annotation.DelegatingWebMvcConfiguration;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
-import org.springframework.web.servlet.config.annotation.PathMatchConfigurer;
 import org.springframework.web.servlet.config.annotation.ResourceChainRegistration;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistration;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
@@ -132,7 +124,6 @@ import org.springframework.web.servlet.resource.VersionResourceResolver;
 import org.springframework.web.servlet.view.BeanNameViewResolver;
 import org.springframework.web.servlet.view.ContentNegotiatingViewResolver;
 import org.springframework.web.servlet.view.InternalResourceViewResolver;
-import org.springframework.web.util.UrlPathHelper;
 
 /**
  * {@link EnableAutoConfiguration Auto-configuration} for {@link EnableWebMvc Web MVC}.
@@ -206,7 +197,7 @@ public final class WebMvcAutoConfiguration {
 
 		private final ObjectProvider<ServerHttpMessageConvertersCustomizer> httpMessageConvertersCustomizerProvider;
 
-		private final @Nullable ResourceHandlerRegistrationCustomizer resourceHandlerRegistrationCustomizer;
+		private final ObjectProvider<ResourceHandlerRegistrationCustomizer> resourceHandlerRegistrationCustomizers;
 
 		private @Nullable ServletContext servletContext;
 
@@ -229,7 +220,7 @@ public final class WebMvcAutoConfiguration {
 			this.mvcProperties = mvcProperties;
 			this.beanFactory = beanFactory;
 			this.httpMessageConvertersCustomizerProvider = httpMessageConvertersCustomizerProvider;
-			this.resourceHandlerRegistrationCustomizer = resourceHandlerRegistrationCustomizerProvider.getIfAvailable();
+			this.resourceHandlerRegistrationCustomizers = resourceHandlerRegistrationCustomizerProvider;
 			this.dispatcherServletPath = dispatcherServletPath;
 			this.servletRegistrations = servletRegistrations;
 			this.apiVersionResolvers = apiVersionResolvers;
@@ -261,30 +252,6 @@ public final class WebMvcAutoConfiguration {
 			if (timeout != null) {
 				configurer.setDefaultTimeout(timeout.toMillis());
 			}
-		}
-
-		@Override
-		@SuppressWarnings("removal")
-		public void configurePathMatch(PathMatchConfigurer configurer) {
-			if (this.mvcProperties.getPathmatch()
-				.getMatchingStrategy() == WebMvcProperties.MatchingStrategy.ANT_PATH_MATCHER) {
-				configurer.setPathMatcher(new AntPathMatcher());
-				this.dispatcherServletPath.ifAvailable((dispatcherPath) -> {
-					String servletUrlMapping = dispatcherPath.getServletUrlMapping();
-					if (servletUrlMapping.equals("/") && singleDispatcherServlet()) {
-						UrlPathHelper urlPathHelper = new UrlPathHelper();
-						urlPathHelper.setAlwaysUseFullPath(true);
-						configurer.setUrlPathHelper(urlPathHelper);
-					}
-				});
-			}
-		}
-
-		private boolean singleDispatcherServlet() {
-			return this.servletRegistrations.stream()
-				.map(ServletRegistrationBean::getServlet)
-				.filter(DispatcherServlet.class::isInstance)
-				.count() == 1;
 		}
 
 		@Override
@@ -393,9 +360,8 @@ public final class WebMvcAutoConfiguration {
 		}
 
 		private void customizeResourceHandlerRegistration(ResourceHandlerRegistration registration) {
-			if (this.resourceHandlerRegistrationCustomizer != null) {
-				this.resourceHandlerRegistrationCustomizer.customize(registration);
-			}
+			this.resourceHandlerRegistrationCustomizers.orderedStream()
+				.forEach((customizer) -> customizer.customize(registration));
 		}
 
 		@Override
@@ -416,9 +382,8 @@ public final class WebMvcAutoConfiguration {
 			PropertyMapper map = PropertyMapper.get();
 			map.from(use::getHeader).whenHasText().to(configurer::useRequestHeader);
 			map.from(use::getQueryParameter).whenHasText().to(configurer::useQueryParam);
+			use.getMediaTypeParameter().forEach(configurer::useMediaTypeParameter);
 			map.from(use::getPathSegment).to(configurer::usePathSegment);
-			use.getMediaTypeParameter()
-				.forEach((mediaType, parameterName) -> configurer.useMediaTypeParameter(mediaType, parameterName));
 		}
 
 		@Bean
@@ -435,7 +400,9 @@ public final class WebMvcAutoConfiguration {
 	 */
 	@Configuration(proxyBeanMethods = false)
 	@EnableConfigurationProperties(WebProperties.class)
-	static class EnableWebMvcConfiguration extends DelegatingWebMvcConfiguration implements ResourceLoaderAware {
+	@ImportRuntimeHints(MvcValidatorRuntimeHints.class)
+	static class EnableWebMvcConfiguration extends DelegatingWebMvcConfiguration
+			implements ResourceLoaderAware, EmbeddedValueResolverAware {
 
 		private final Resources resourceProperties;
 
@@ -446,6 +413,8 @@ public final class WebMvcAutoConfiguration {
 		private final ListableBeanFactory beanFactory;
 
 		private final @Nullable WebMvcRegistrations mvcRegistrations;
+
+		private @Nullable StringValueResolver embeddedValueResolver;
 
 		@SuppressWarnings("NullAway.Init")
 		private ResourceLoader resourceLoader;
@@ -563,12 +532,17 @@ public final class WebMvcAutoConfiguration {
 		@Override
 		public FormattingConversionService mvcConversionService() {
 			Format format = this.mvcProperties.getFormat();
-			WebConversionService conversionService = new WebConversionService(
+			WebConversionService conversionService = new WebConversionService(this.embeddedValueResolver,
 					new DateTimeFormatters().dateFormat(format.getDate())
 						.timeFormat(format.getTime())
 						.dateTimeFormat(format.getDateTime()));
 			addFormatters(conversionService);
 			return conversionService;
+		}
+
+		@Override
+		public void setEmbeddedValueResolver(StringValueResolver resolver) {
+			this.embeddedValueResolver = resolver;
 		}
 
 		@Bean
@@ -663,13 +637,6 @@ public final class WebMvcAutoConfiguration {
 
 	}
 
-	@FunctionalInterface
-	interface ResourceHandlerRegistrationCustomizer {
-
-		void customize(ResourceHandlerRegistration registration);
-
-	}
-
 	static class ResourceChainResourceHandlerRegistrationCustomizer implements ResourceHandlerRegistrationCustomizer {
 
 		private final Resources resourceProperties;
@@ -720,6 +687,16 @@ public final class WebMvcAutoConfiguration {
 		@Order(0)
 		ProblemDetailsExceptionHandler problemDetailsExceptionHandler() {
 			return new ProblemDetailsExceptionHandler();
+		}
+
+	}
+
+	static class MvcValidatorRuntimeHints implements RuntimeHintsRegistrar {
+
+		@Override
+		public void registerHints(RuntimeHints hints, @Nullable ClassLoader classLoader) {
+			hints.reflection()
+				.registerType(TypeReference.of("org.springframework.boot.validation.autoconfigure.ValidatorAdapter"));
 		}
 
 	}

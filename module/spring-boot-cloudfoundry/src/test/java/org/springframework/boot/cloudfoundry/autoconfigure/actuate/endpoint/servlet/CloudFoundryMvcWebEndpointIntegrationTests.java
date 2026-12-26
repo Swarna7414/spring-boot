@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.cloudfoundry.autoconfigure.actuate.endpoint.servlet;
@@ -135,23 +124,23 @@ class CloudFoundryMvcWebEndpointIntegrationTests {
 					.jsonPath("_links.length()")
 					.isEqualTo(5)
 					.jsonPath("_links.self.href")
-					.isNotEmpty()
+					.value(isLinkTo("/cfApplication"))
 					.jsonPath("_links.self.templated")
 					.isEqualTo(false)
 					.jsonPath("_links.info.href")
-					.isNotEmpty()
+					.value(isLinkTo("/cfApplication/info"))
 					.jsonPath("_links.info.templated")
 					.isEqualTo(false)
 					.jsonPath("_links.env.href")
-					.isNotEmpty()
+					.value(isLinkTo("/cfApplication/env"))
 					.jsonPath("_links.env.templated")
 					.isEqualTo(false)
 					.jsonPath("_links.test.href")
-					.isNotEmpty()
+					.value(isLinkTo("/cfApplication/test"))
 					.jsonPath("_links.test.templated")
 					.isEqualTo(false)
 					.jsonPath("_links.test-part.href")
-					.isNotEmpty()
+					.value(isLinkTo("/cfApplication/test/{part}"))
 					.jsonPath("_links.test-part.templated")
 					.isEqualTo(true));
 	}
@@ -186,11 +175,11 @@ class CloudFoundryMvcWebEndpointIntegrationTests {
 					.jsonPath("_links.length()")
 					.isEqualTo(2)
 					.jsonPath("_links.self.href")
-					.isNotEmpty()
+					.value(isLinkTo("/cfApplication"))
 					.jsonPath("_links.self.templated")
 					.isEqualTo(false)
 					.jsonPath("_links.info.href")
-					.isNotEmpty()
+					.value(isLinkTo("/cfApplication/info"))
 					.jsonPath("_links.info.templated")
 					.isEqualTo(false)
 					.jsonPath("_links.env")
@@ -199,6 +188,39 @@ class CloudFoundryMvcWebEndpointIntegrationTests {
 					.doesNotExist()
 					.jsonPath("_links.test-part")
 					.doesNotExist());
+	}
+
+	@Test
+	void whenRequestHasAQueryStringLinksToOtherEndpointsDoNotHaveAQueryString() {
+		given(this.securityService.getAccessLevel(any(), eq("app-id"))).willReturn(AccessLevel.RESTRICTED);
+		load(TestEndpointConfiguration.class,
+				(client) -> client.get()
+					.uri("/cfApplication?x=1")
+					.accept(MediaType.APPLICATION_JSON)
+					.header("Authorization", "bearer " + mockAccessToken())
+					.exchange()
+					.expectStatus()
+					.isOk()
+					.expectBody()
+					.jsonPath("_links.self.href")
+					.value(isLinkTo("/cfApplication"))
+					.jsonPath("_links.info.href")
+					.value(isLinkTo("/cfApplication/info")));
+	}
+
+	@Test
+	void unknownEndpointsAreForbidden() {
+		load(TestEndpointConfiguration.class,
+				(client) -> client.get()
+					.uri("/cfApplication/unknown")
+					.accept(MediaType.APPLICATION_JSON)
+					.exchange()
+					.expectStatus()
+					.isForbidden());
+	}
+
+	private Consumer<Object> isLinkTo(String target) {
+		return (href) -> assertThat(href).asString().doesNotContain("?").endsWith(target);
 	}
 
 	private void load(Class<?> configuration, Consumer<WebTestClient> clientConsumer) {

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.buildpack.platform.build;
@@ -26,6 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
@@ -51,18 +41,22 @@ class TestTarGzip {
 	}
 
 	Path createArchive() throws Exception {
-		return createArchive(true);
+		return createArchive(true, UnaryOperator.identity());
+	}
+
+	Path createArchive(UnaryOperator<String> entryNameProcessor) throws Exception {
+		return createArchive(true, entryNameProcessor);
 	}
 
 	Path createEmptyArchive() throws Exception {
-		return createArchive(false);
+		return createArchive(false, UnaryOperator.identity());
 	}
 
-	private Path createArchive(boolean addContent) throws Exception {
+	private Path createArchive(boolean addContent, UnaryOperator<String> entryNameProcessor) throws Exception {
 		Path path = Paths.get(this.buildpackDir.getAbsolutePath(), "buildpack.tar");
 		Path archive = Files.createFile(path);
 		if (addContent) {
-			writeBuildpackContentToArchive(archive);
+			writeBuildpackContentToArchive(archive, entryNameProcessor);
 		}
 		return compressBuildpackArchive(archive);
 	}
@@ -74,7 +68,8 @@ class TestTarGzip {
 		return tgzPath;
 	}
 
-	private void writeBuildpackContentToArchive(Path archive) throws Exception {
+	private void writeBuildpackContentToArchive(Path archive, UnaryOperator<String> entryNameProcessor)
+			throws Exception {
 		StringBuilder buildpackToml = new StringBuilder();
 		buildpackToml.append("[buildpack]\n");
 		buildpackToml.append("id = \"example/buildpack1\"\n");
@@ -92,10 +87,10 @@ class TestTarGzip {
 				echo "---> build"
 				""";
 		try (TarArchiveOutputStream tar = new TarArchiveOutputStream(Files.newOutputStream(archive))) {
-			writeEntry(tar, "buildpack.toml", buildpackToml.toString());
-			writeEntry(tar, "bin/");
-			writeEntry(tar, "bin/detect", detectScript);
-			writeEntry(tar, "bin/build", buildScript);
+			writeEntry(tar, entryNameProcessor.apply("buildpack.toml"), buildpackToml.toString());
+			writeEntry(tar, entryNameProcessor.apply("bin/"));
+			writeEntry(tar, entryNameProcessor.apply("bin/detect"), detectScript);
+			writeEntry(tar, entryNameProcessor.apply("bin/build"), buildScript);
 			tar.finish();
 		}
 	}

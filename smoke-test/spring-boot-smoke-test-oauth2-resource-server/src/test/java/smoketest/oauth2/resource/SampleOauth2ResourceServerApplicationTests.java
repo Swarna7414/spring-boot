@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package smoketest.oauth2.resource;
@@ -25,20 +14,15 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.HttpEntity;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.client.RestTestClient;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@AutoConfigureTestRestTemplate
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@AutoConfigureRestTestClient
 class SampleOauth2ResourceServerApplicationTests {
 
 	private static final MockWebServer server = new MockWebServer();
@@ -50,7 +34,7 @@ class SampleOauth2ResourceServerApplicationTests {
 			+ "R44vmRqS5ncrF-1R0EGcPX49U6A";
 
 	@Autowired
-	private TestRestTemplate restTemplate;
+	private RestTestClient rest;
 
 	@BeforeAll
 	static void setup() throws Exception {
@@ -68,19 +52,17 @@ class SampleOauth2ResourceServerApplicationTests {
 
 	@Test
 	void withValidBearerTokenShouldAllowAccess() {
-		HttpHeaders headers = new HttpHeaders();
-		headers.setBearerAuth(VALID_TOKEN);
-		HttpEntity<?> request = new HttpEntity<Void>(headers);
-		ResponseEntity<String> entity = this.restTemplate.exchange("/", HttpMethod.GET, request, String.class);
-		assertThat(entity.getStatusCode()).isEqualTo(HttpStatus.OK);
+		this.rest.get()
+			.uri("/")
+			.headers((headers) -> headers.setBearerAuth(VALID_TOKEN))
+			.exchange()
+			.expectStatus()
+			.isOk();
 	}
 
 	@Test
 	void withNoBearerTokenShouldNotAllowAccess() {
-		HttpHeaders headers = new HttpHeaders();
-		HttpEntity<?> request = new HttpEntity<Void>(headers);
-		ResponseEntity<String> entity = this.restTemplate.exchange("/", HttpMethod.GET, request, String.class);
-		assertThat(entity.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+		this.rest.get().uri("/").exchange().expectStatus().isUnauthorized();
 	}
 
 	private static MockResponse mockResponse() {

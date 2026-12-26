@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.devtools.tests;
@@ -25,10 +14,10 @@ import org.apache.hc.core5.util.TimeValue;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import org.springframework.boot.restclient.RestTemplateBuilder;
-import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
+import org.springframework.test.web.servlet.client.RestTestClient;
+import org.springframework.test.web.servlet.client.RestTestClient.BodySpec;
+import org.springframework.test.web.servlet.client.StatusAssertions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -37,25 +26,26 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * @author Andy Wilkinson
  */
+@SuppressWarnings("removal")
 class DevToolsIntegrationTests extends AbstractDevToolsIntegrationTests {
 
-	private final TestRestTemplate template = new TestRestTemplate(new RestTemplateBuilder()
-		.requestFactory(() -> new HttpComponentsClientHttpRequestFactory(HttpClients.custom()
+	private final RestTestClient client = RestTestClient
+		.bindToServer(new HttpComponentsClientHttpRequestFactory(HttpClients.custom()
 			.setRetryStrategy(new DefaultHttpRequestRetryStrategy(10, TimeValue.of(1, TimeUnit.SECONDS)))
-			.build())));
+			.build()))
+		.build();
 
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("parameters")
 	void addARequestMappingToAnExistingController(ApplicationLauncher applicationLauncher) throws Exception {
 		launchApplication(applicationLauncher, "--logging.level.org.springframework.boot=trace");
 		String urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(this.template.getForEntity(urlBase + "/two", String.class).getStatusCode())
-			.isEqualTo(HttpStatus.NOT_FOUND);
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		expectResponseStatus(urlBase + "/two").isNotFound();
 		controller("com.example.ControllerOne").withRequestMapping("one").withRequestMapping("two").build();
 		urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(this.template.getForObject(urlBase + "/two", String.class)).isEqualTo("two");
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		expectResponseBody(urlBase + "/two").isEqualTo("two");
 	}
 
 	@ParameterizedTest(name = "{0}")
@@ -63,11 +53,10 @@ class DevToolsIntegrationTests extends AbstractDevToolsIntegrationTests {
 	void removeARequestMappingFromAnExistingController(ApplicationLauncher applicationLauncher) throws Exception {
 		launchApplication(applicationLauncher);
 		String urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
 		controller("com.example.ControllerOne").build();
 		urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForEntity(urlBase + "/one", String.class).getStatusCode())
-			.isEqualTo(HttpStatus.NOT_FOUND);
+		expectResponseStatus(urlBase + "/one").isNotFound();
 	}
 
 	@ParameterizedTest(name = "{0}")
@@ -75,13 +64,12 @@ class DevToolsIntegrationTests extends AbstractDevToolsIntegrationTests {
 	void createAController(ApplicationLauncher applicationLauncher) throws Exception {
 		launchApplication(applicationLauncher);
 		String urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(this.template.getForEntity(urlBase + "/two", String.class).getStatusCode())
-			.isEqualTo(HttpStatus.NOT_FOUND);
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		expectResponseStatus(urlBase + "/two").isNotFound();
 		controller("com.example.ControllerTwo").withRequestMapping("two").build();
 		urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(this.template.getForObject(urlBase + "/two", String.class)).isEqualTo("two");
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		expectResponseBody(urlBase + "/two").isEqualTo("two");
 
 	}
 
@@ -90,16 +78,15 @@ class DevToolsIntegrationTests extends AbstractDevToolsIntegrationTests {
 	void createAControllerAndThenAddARequestMapping(ApplicationLauncher applicationLauncher) throws Exception {
 		launchApplication(applicationLauncher);
 		String urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(this.template.getForEntity(urlBase + "/two", String.class).getStatusCode())
-			.isEqualTo(HttpStatus.NOT_FOUND);
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		expectResponseStatus(urlBase + "/two").isNotFound();
 		controller("com.example.ControllerTwo").withRequestMapping("two").build();
 		urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(this.template.getForObject(urlBase + "/two", String.class)).isEqualTo("two");
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		expectResponseBody(urlBase + "/two").isEqualTo("two");
 		controller("com.example.ControllerTwo").withRequestMapping("two").withRequestMapping("three").build();
 		urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/three", String.class)).isEqualTo("three");
+		expectResponseBody(urlBase + "/three").isEqualTo("three");
 	}
 
 	@ParameterizedTest(name = "{0}")
@@ -108,51 +95,47 @@ class DevToolsIntegrationTests extends AbstractDevToolsIntegrationTests {
 			throws Exception {
 		launchApplication(applicationLauncher);
 		String urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(this.template.getForEntity(urlBase + "/two", String.class).getStatusCode())
-			.isEqualTo(HttpStatus.NOT_FOUND);
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		expectResponseStatus(urlBase + "/two").isNotFound();
 		controller("com.example.ControllerTwo").withRequestMapping("two").build();
 		urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(this.template.getForObject(urlBase + "/two", String.class)).isEqualTo("two");
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		expectResponseBody(urlBase + "/two").isEqualTo("two");
 		controller("com.example.ControllerOne").withRequestMapping("one").withRequestMapping("three").build();
 		urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(this.template.getForObject(urlBase + "/two", String.class)).isEqualTo("two");
-		assertThat(this.template.getForObject(urlBase + "/three", String.class)).isEqualTo("three");
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		expectResponseBody(urlBase + "/two").isEqualTo("two");
+		expectResponseBody(urlBase + "/three").isEqualTo("three");
 	}
 
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("parameters")
 	void deleteAController(ApplicationLauncher applicationLauncher) throws Exception {
-		launchApplication(applicationLauncher);
+		LaunchedApplication launchedApplication = launchApplication(applicationLauncher);
 		String urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(new File(this.launchedApplication.getClassesDirectory(), "com/example/ControllerOne.class").delete())
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		assertThat(new File(launchedApplication.getClassesDirectory(), "com/example/ControllerOne.class").delete())
 			.isTrue();
 		urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForEntity(urlBase + "/one", String.class).getStatusCode())
-			.isEqualTo(HttpStatus.NOT_FOUND);
+		expectResponseStatus(urlBase + "/one").isNotFound();
 
 	}
 
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("parameters")
 	void createAControllerAndThenDeleteIt(ApplicationLauncher applicationLauncher) throws Exception {
-		launchApplication(applicationLauncher);
+		LaunchedApplication launchedApplication = launchApplication(applicationLauncher);
 		String urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(this.template.getForEntity(urlBase + "/two", String.class).getStatusCode())
-			.isEqualTo(HttpStatus.NOT_FOUND);
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		expectResponseStatus(urlBase + "/two").isNotFound();
 		controller("com.example.ControllerTwo").withRequestMapping("two").build();
 		urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForObject(urlBase + "/one", String.class)).isEqualTo("one");
-		assertThat(this.template.getForObject(urlBase + "/two", String.class)).isEqualTo("two");
-		assertThat(new File(this.launchedApplication.getClassesDirectory(), "com/example/ControllerTwo.class").delete())
+		expectResponseBody(urlBase + "/one").isEqualTo("one");
+		expectResponseBody(urlBase + "/two").isEqualTo("two");
+		assertThat(new File(launchedApplication.getClassesDirectory(), "com/example/ControllerTwo.class").delete())
 			.isTrue();
 		urlBase = "http://localhost:" + awaitServerPort();
-		assertThat(this.template.getForEntity(urlBase + "/two", String.class).getStatusCode())
-			.isEqualTo(HttpStatus.NOT_FOUND);
+		expectResponseStatus(urlBase + "/two").isNotFound();
 	}
 
 	static Object[] parameters() {
@@ -160,6 +143,14 @@ class DevToolsIntegrationTests extends AbstractDevToolsIntegrationTests {
 		return new Object[] { new Object[] { new LocalApplicationLauncher(directories) },
 				new Object[] { new ExplodedRemoteApplicationLauncher(directories) },
 				new Object[] { new JarFileRemoteApplicationLauncher(directories) } };
+	}
+
+	private BodySpec<String, ?> expectResponseBody(String url) {
+		return this.client.get().uri(url).exchangeSuccessfully().expectBody(String.class);
+	}
+
+	private StatusAssertions expectResponseStatus(String url) {
+		return this.client.get().uri(url).exchange().expectStatus();
 	}
 
 }

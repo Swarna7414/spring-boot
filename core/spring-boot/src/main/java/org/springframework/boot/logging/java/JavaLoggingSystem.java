@@ -1,28 +1,20 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.logging.java;
 
 import java.io.ByteArrayInputStream;
-import java.io.InputStreamReader;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Properties;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.LogManager;
@@ -43,7 +35,6 @@ import org.springframework.core.annotation.Order;
 import org.springframework.core.io.Resource;
 import org.springframework.util.Assert;
 import org.springframework.util.ClassUtils;
-import org.springframework.util.FileCopyUtils;
 import org.springframework.util.StringUtils;
 
 /**
@@ -106,15 +97,29 @@ public class JavaLoggingSystem extends AbstractLoggingSystem {
 		Assert.notNull(location, "'location' must not be null");
 		try {
 			Resource resource = ApplicationResourceLoader.get().getResource(location);
-			String configuration = FileCopyUtils.copyToString(new InputStreamReader(resource.getInputStream()));
-			if (logFile != null) {
-				configuration = configuration.replace("${LOG_FILE}", StringUtils.cleanPath(logFile.toString()));
+			try (InputStream configuration = readConfiguration(resource, logFile)) {
+				LogManager.getLogManager().readConfiguration(configuration);
 			}
-			LogManager.getLogManager().readConfiguration(new ByteArrayInputStream(configuration.getBytes()));
 		}
 		catch (Exception ex) {
 			throw new IllegalStateException("Could not initialize Java logging from " + location, ex);
 		}
+	}
+
+	private InputStream readConfiguration(Resource resource, @Nullable LogFile logFile) throws IOException {
+		if (logFile == null) {
+			return resource.getInputStream();
+		}
+		// LogManager uses Properties under the hood
+		Properties properties = new Properties();
+		try (InputStream inputStream = resource.getInputStream()) {
+			properties.load(inputStream);
+		}
+		String path = StringUtils.cleanPath(logFile.toString());
+		properties.replaceAll((key, value) -> ((String) value).replace("${LOG_FILE}", path));
+		ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+		properties.store(outputStream, null);
+		return new ByteArrayInputStream(outputStream.toByteArray());
 	}
 
 	@Override
@@ -124,10 +129,7 @@ public class JavaLoggingSystem extends AbstractLoggingSystem {
 
 	@Override
 	public void setLogLevel(@Nullable String loggerName, @Nullable LogLevel level) {
-		if (loggerName == null || ROOT_LOGGER_NAME.equals(loggerName)) {
-			loggerName = "";
-		}
-		Logger logger = Logger.getLogger(loggerName);
+		Logger logger = Logger.getLogger(loggerName(loggerName));
 		if (logger != null) {
 			this.configuredLoggers.add(logger);
 			logger.setLevel(LEVELS.convertSystemToNative(level));
@@ -147,7 +149,7 @@ public class JavaLoggingSystem extends AbstractLoggingSystem {
 
 	@Override
 	public @Nullable LoggerConfiguration getLoggerConfiguration(String loggerName) {
-		Logger logger = Logger.getLogger(loggerName);
+		Logger logger = LogManager.getLogManager().getLogger(loggerName(loggerName));
 		if (logger == null) {
 			return null;
 		}
@@ -156,6 +158,10 @@ public class JavaLoggingSystem extends AbstractLoggingSystem {
 		String name = (StringUtils.hasLength(logger.getName()) ? logger.getName() : ROOT_LOGGER_NAME);
 		Assert.state(effectiveLevel != null, "effectiveLevel must not be null");
 		return new LoggerConfiguration(name, level, effectiveLevel);
+	}
+
+	private String loggerName(@Nullable String loggerName) {
+		return (loggerName == null || ROOT_LOGGER_NAME.equals(loggerName)) ? "" : loggerName;
 	}
 
 	private Level getEffectiveLevel(Logger root) {

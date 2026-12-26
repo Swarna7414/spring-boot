@@ -1,22 +1,13 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.http.client;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -31,6 +22,7 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -53,7 +45,9 @@ import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.util.StreamUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatException;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 /**
  * Base class for {@link ClientHttpRequestFactoryBuilder} tests.
@@ -74,6 +68,18 @@ abstract class AbstractClientHttpRequestFactoryBuilderTests<T extends ClientHttp
 			ClientHttpRequestFactoryBuilder<T> builder) {
 		this.requestFactoryType = requestFactoryType;
 		this.builder = builder;
+	}
+
+	@BeforeEach
+	void cleanup() {
+		TestServlet.redirectUri = null;
+	}
+
+	@Test
+	@SuppressWarnings("NullAway") // Test null check
+	void withCustomizerWhenCustomizerIsNullThrowsException() {
+		assertThatIllegalArgumentException().isThrownBy(() -> this.builder.withCustomizer(null))
+			.withMessage("'customizer' must not be null");
 	}
 
 	@Test
@@ -188,6 +194,66 @@ abstract class AbstractClientHttpRequestFactoryBuilderTests<T extends ClientHttp
 		}
 	}
 
+	@Test
+	void filteredInetAddress() throws Exception {
+		TomcatServletWebServerFactory webServerFactory = new TomcatServletWebServerFactory(0);
+		WebServer webServer = webServerFactory
+			.getWebServer((context) -> context.addServlet("test", TestServlet.class).addMapping("/"));
+		try {
+			webServer.start();
+			int port = webServer.getPort();
+			URI uri = new URI("http://localhost:%s".formatted(port) + "/test");
+			ClientHttpRequestFactory requestFactory = this.builder
+				.build(HttpClientSettings.defaults().withInetAddressFilter(InetAddressFilter.externalAddresses()));
+			ClientHttpRequest request = requestFactory.createRequest(uri, HttpMethod.GET);
+			assertThatException().isThrownBy(request::execute)
+				.matches((ex) -> ex instanceof FilteredHostException || ex.getCause() instanceof FilteredHostException);
+		}
+		finally {
+			webServer.stop();
+		}
+	}
+
+	@Test
+	void filteredInetAddressWhenRedirected() throws Exception {
+		TomcatServletWebServerFactory webServerFactory = new TomcatServletWebServerFactory(0);
+		WebServer webServer = webServerFactory
+			.getWebServer((context) -> context.addServlet("test", TestServlet.class).addMapping("/"));
+		TomcatServletWebServerFactory blockedWebServerFactory = new TomcatServletWebServerFactory(0);
+		WebServer blockedWebServer = blockedWebServerFactory
+			.getWebServer((context) -> context.addServlet("test", TestServlet.class).addMapping("/"));
+		try {
+			webServer.start();
+			blockedWebServer.start();
+			int port = webServer.getPort();
+			URI uri = new URI("http://localhost:%s".formatted(port) + "/redirect");
+			int blockedPort = blockedWebServer.getPort();
+			TestServlet.redirectUri = new URI("http://localhost:%s".formatted(blockedPort) + "/test");
+			InetAddressFilter inetAddressFilter = new InetAddressFilter() {
+
+				@Override
+				public boolean matches(InetAddress address) {
+					throw new IllegalStateException("Need to use port variant to test");
+				}
+
+				@Override
+				public boolean matches(InetSocketAddress address) {
+					return address.getPort() != blockedPort;
+				}
+
+			};
+			ClientHttpRequestFactory requestFactory = this.builder
+				.build(HttpClientSettings.defaults().withInetAddressFilter(inetAddressFilter));
+			ClientHttpRequest request = requestFactory.createRequest(uri, HttpMethod.GET);
+			assertThatException().isThrownBy(request::execute)
+				.matches((ex) -> ex instanceof FilteredHostException || ex.getCause() instanceof FilteredHostException);
+		}
+		finally {
+			webServer.stop();
+			blockedWebServer.stop();
+		}
+	}
+
 	private ClientHttpRequest request(ClientHttpRequestFactory factory, URI uri, String method) throws IOException {
 		return factory.createRequest(uri, HttpMethod.valueOf(method));
 	}
@@ -222,12 +288,18 @@ abstract class AbstractClientHttpRequestFactoryBuilderTests<T extends ClientHttp
 
 	protected abstract long readTimeout(T requestFactory);
 
+	protected final ClientHttpRequestFactoryBuilder<T> getBuilder() {
+		return this.builder;
+	}
+
 	public static class TestServlet extends HttpServlet {
+
+		public static @Nullable URI redirectUri;
 
 		@Override
 		public void service(HttpServletRequest req, HttpServletResponse res) throws ServletException, IOException {
 			if ("/redirect".equals(req.getRequestURI())) {
-				res.sendRedirect("/redirected");
+				res.sendRedirect((redirectUri != null) ? redirectUri.toString() : "/redirected");
 				return;
 			}
 			res.getWriter().println("Received " + req.getMethod() + " request to " + req.getRequestURI());

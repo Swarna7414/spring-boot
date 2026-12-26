@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.webmvc.autoconfigure;
@@ -25,6 +14,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.DeprecatedConfigurationProperty;
 import org.springframework.boot.context.properties.bind.Name;
 import org.springframework.http.MediaType;
 import org.springframework.util.Assert;
@@ -96,6 +86,7 @@ public class WebMvcProperties {
 
 	private final Contentnegotiation contentnegotiation = new Contentnegotiation();
 
+	@Deprecated(since = "4.2.0", forRemoval = true)
 	private final Pathmatch pathmatch = new Pathmatch();
 
 	private final Problemdetails problemdetails = new Problemdetails();
@@ -186,6 +177,7 @@ public class WebMvcProperties {
 		return this.contentnegotiation;
 	}
 
+	@Deprecated(since = "4.2.0", forRemoval = true)
 	public Pathmatch getPathmatch() {
 		return this.pathmatch;
 	}
@@ -368,6 +360,7 @@ public class WebMvcProperties {
 
 	}
 
+	@Deprecated(since = "4.2.0", forRemoval = true)
 	public static class Pathmatch {
 
 		/**
@@ -375,10 +368,13 @@ public class WebMvcProperties {
 		 */
 		private MatchingStrategy matchingStrategy = MatchingStrategy.PATH_PATTERN_PARSER;
 
+		@Deprecated(since = "4.2.0", forRemoval = true)
+		@DeprecatedConfigurationProperty(reason = "Path matching is no longer configurable", since = "4.2.0")
 		public MatchingStrategy getMatchingStrategy() {
 			return this.matchingStrategy;
 		}
 
+		@Deprecated(since = "4.2.0", forRemoval = true)
 		public void setMatchingStrategy(MatchingStrategy matchingStrategy) {
 			this.matchingStrategy = matchingStrategy;
 		}
@@ -435,14 +431,6 @@ public class WebMvcProperties {
 	 * Matching strategy options.
 	 */
 	public enum MatchingStrategy {
-
-		/**
-		 * Use the {@code AntPathMatcher} implementation.
-		 * @deprecated since 4.0.0 for removal in 4.2.0 in favor of
-		 * {@link #PATH_PATTERN_PARSER}
-		 */
-		@Deprecated(since = "4.0.0", forRemoval = true)
-		ANT_PATH_MATCHER,
 
 		/**
 		 * Use the {@code PathPatternParser} implementation.

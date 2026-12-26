@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build.context.properties;
@@ -46,7 +35,7 @@ class ConfigurationPropertiesAnalyzerTests {
 	}
 
 	@Test
-	void analyzeSortWithAlphabeticalOrder(@TempDir File tempDir) throws IOException {
+	void analyzeOrderWithAlphabeticalOrder(@TempDir File tempDir) throws IOException {
 		File metadata = new File(tempDir, "metadata.json");
 		Files.writeString(metadata.toPath(), """
 				{ "properties": [
@@ -55,14 +44,14 @@ class ConfigurationPropertiesAnalyzerTests {
 				}""");
 		Report report = new Report(tempDir);
 		ConfigurationPropertiesAnalyzer analyzer = new ConfigurationPropertiesAnalyzer(List.of(metadata));
-		analyzer.analyzeSort(report);
+		analyzer.analyzeOrder(report);
 		assertThat(report.hasProblems()).isFalse();
 		assertThat(report.getAnalyses(metadata)).singleElement()
 			.satisfies(((analysis) -> assertThat(analysis.getItems()).isEmpty()));
 	}
 
 	@Test
-	void analyzeSortWithViolations(@TempDir File tempDir) throws IOException {
+	void analyzeOrderWithViolations(@TempDir File tempDir) throws IOException {
 		File metadata = new File(tempDir, "metadata.json");
 		Files.writeString(metadata.toPath(), """
 				{ "properties": [
@@ -71,12 +60,45 @@ class ConfigurationPropertiesAnalyzerTests {
 				}""");
 		Report report = new Report(tempDir);
 		ConfigurationPropertiesAnalyzer analyzer = new ConfigurationPropertiesAnalyzer(List.of(metadata));
-		analyzer.analyzeSort(report);
+		analyzer.analyzeOrder(report);
 		assertThat(report.hasProblems()).isTrue();
 		assertThat(report.getAnalyses(metadata)).singleElement()
 			.satisfies((analysis) -> assertThat(analysis.getItems()).containsExactly(
 					"Wrong order at $.properties[0].name - expected 'abc' but found 'def'",
 					"Wrong order at $.properties[1].name - expected 'def' but found 'abc'"));
+	}
+
+	@Test
+	void analyzeDuplicatesWithNoDuplicates(@TempDir File tempDir) throws IOException {
+		File metadata = new File(tempDir, "metadata.json");
+		Files.writeString(metadata.toPath(), """
+				{ "properties": [
+					{ "name": "abc"}, {"name": "def"}, {"name": "xyz"}
+				  ]
+				}""");
+		Report report = new Report(tempDir);
+		ConfigurationPropertiesAnalyzer analyzer = new ConfigurationPropertiesAnalyzer(List.of(metadata));
+		analyzer.analyzeOrder(report);
+		assertThat(report.hasProblems()).isFalse();
+		assertThat(report.getAnalyses(metadata)).singleElement()
+			.satisfies(((analysis) -> assertThat(analysis.getItems()).isEmpty()));
+	}
+
+	@Test
+	void analyzeDuplicatesWithDuplicate(@TempDir File tempDir) throws IOException {
+		File metadata = new File(tempDir, "metadata.json");
+		Files.writeString(metadata.toPath(), """
+				{ "properties": [
+					{ "name": "abc"}, {"name": "abc"}, {"name": "def"}
+				  ]
+				}""");
+		Report report = new Report(tempDir);
+		ConfigurationPropertiesAnalyzer analyzer = new ConfigurationPropertiesAnalyzer(List.of(metadata));
+		analyzer.analyzeDuplicates(report);
+		assertThat(report.hasProblems()).isTrue();
+		assertThat(report.getAnalyses(metadata)).singleElement()
+			.satisfies((analysis) -> assertThat(analysis.getItems())
+				.containsExactly("Duplicate name 'abc' at $.properties[1]"));
 	}
 
 	@Test

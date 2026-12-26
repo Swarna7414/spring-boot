@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.pulsar.autoconfigure;
@@ -39,8 +28,6 @@ import org.apache.pulsar.client.impl.AutoClusterFailover;
 import org.apache.pulsar.common.schema.SchemaType;
 import org.junit.jupiter.api.Test;
 
-import org.springframework.boot.pulsar.autoconfigure.PulsarProperties.Consumer;
-import org.springframework.boot.pulsar.autoconfigure.PulsarProperties.Failover.BackupCluster;
 import org.springframework.pulsar.core.PulsarProducerFactory;
 import org.springframework.pulsar.core.PulsarTemplate;
 import org.springframework.pulsar.listener.PulsarContainerProperties;
@@ -61,6 +48,7 @@ import static org.mockito.Mockito.never;
  * @author Swamy Mavuri
  * @author Vedran Pavic
  */
+@SuppressWarnings("removal")
 class PulsarPropertiesMapperTests {
 
 	@Test
@@ -131,12 +119,12 @@ class PulsarPropertiesMapperTests {
 
 	@Test
 	void customizeClientBuilderWhenHasFailover() {
-		BackupCluster backupCluster1 = new BackupCluster();
+		PulsarProperties.Failover.BackupCluster backupCluster1 = new PulsarProperties.Failover.BackupCluster();
 		backupCluster1.setServiceUrl("backup-cluster-1");
 		Map<String, String> params = Map.of("param", "name");
 		backupCluster1.getAuthentication().setPluginClassName(MockAuthentication.class.getName());
 		backupCluster1.getAuthentication().setParam(params);
-		BackupCluster backupCluster2 = new BackupCluster();
+		PulsarProperties.Failover.BackupCluster backupCluster2 = new PulsarProperties.Failover.BackupCluster();
 		backupCluster2.setServiceUrl("backup-cluster-2");
 		PulsarProperties properties = new PulsarProperties();
 		properties.getClient().setServiceUrl("https://used.example.com");
@@ -242,7 +230,7 @@ class PulsarPropertiesMapperTests {
 		properties.getConsumer().setTopicsPattern(topisPattern);
 		properties.getConsumer().setPriorityLevel(123);
 		properties.getConsumer().setReadCompacted(true);
-		Consumer.DeadLetterPolicy deadLetterPolicy = new Consumer.DeadLetterPolicy();
+		PulsarProperties.Consumer.DeadLetterPolicy deadLetterPolicy = new PulsarProperties.Consumer.DeadLetterPolicy();
 		deadLetterPolicy.setDeadLetterTopic("my-dlt");
 		deadLetterPolicy.setMaxRedeliverCount(1);
 		properties.getConsumer().setDeadLetterPolicy(deadLetterPolicy);

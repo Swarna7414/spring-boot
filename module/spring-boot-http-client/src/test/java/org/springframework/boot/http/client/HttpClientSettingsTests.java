@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.http.client;
@@ -43,15 +32,29 @@ class HttpClientSettingsTests {
 		assertThat(settings.connectTimeout()).isNull();
 		assertThat(settings.readTimeout()).isNull();
 		assertThat(settings.sslBundle()).isNull();
+		assertThat(settings.inetAddressFilter()).isNull();
 	}
 
 	@Test
 	void createWithNulls() {
-		HttpClientSettings settings = new HttpClientSettings(null, null, null, null);
+		HttpClientSettings settings = new HttpClientSettings(null, null, null, null, null, null);
+		assertThat(settings.cookieHandling()).isNull();
 		assertThat(settings.redirects()).isNull();
 		assertThat(settings.connectTimeout()).isNull();
 		assertThat(settings.readTimeout()).isNull();
 		assertThat(settings.sslBundle()).isNull();
+		assertThat(settings.inetAddressFilter()).isNull();
+	}
+
+	@Test
+	void createWithNullsWhenSpringBoot41() {
+		HttpClientSettings settings = new HttpClientSettings(null, null, null, null, null);
+		assertThat(settings.cookieHandling()).isNull();
+		assertThat(settings.redirects()).isNull();
+		assertThat(settings.connectTimeout()).isNull();
+		assertThat(settings.readTimeout()).isNull();
+		assertThat(settings.sslBundle()).isNull();
+		assertThat(settings.inetAddressFilter()).isNull();
 	}
 
 	@Test
@@ -61,6 +64,7 @@ class HttpClientSettingsTests {
 		assertThat(settings.connectTimeout()).isEqualTo(ONE_SECOND);
 		assertThat(settings.readTimeout()).isNull();
 		assertThat(settings.sslBundle()).isNull();
+		assertThat(settings.inetAddressFilter()).isNull();
 	}
 
 	@Test
@@ -70,6 +74,7 @@ class HttpClientSettingsTests {
 		assertThat(settings.connectTimeout()).isNull();
 		assertThat(settings.readTimeout()).isEqualTo(ONE_SECOND);
 		assertThat(settings.sslBundle()).isNull();
+		assertThat(settings.inetAddressFilter()).isNull();
 	}
 
 	@Test
@@ -80,6 +85,18 @@ class HttpClientSettingsTests {
 		assertThat(settings.connectTimeout()).isNull();
 		assertThat(settings.readTimeout()).isNull();
 		assertThat(settings.sslBundle()).isSameAs(sslBundle);
+		assertThat(settings.inetAddressFilter()).isNull();
+	}
+
+	@Test
+	void withCookieHandlingReturnsInstanceWithUpdatedCookieHandling() {
+		HttpClientSettings settings = HttpClientSettings.defaults().withCookieHandling(HttpCookieHandling.DISABLE);
+		assertThat(settings.cookieHandling()).isEqualTo(HttpCookieHandling.DISABLE);
+		assertThat(settings.redirects()).isNull();
+		assertThat(settings.connectTimeout()).isNull();
+		assertThat(settings.readTimeout()).isNull();
+		assertThat(settings.sslBundle()).isNull();
+		assertThat(settings.inetAddressFilter()).isNull();
 	}
 
 	@Test
@@ -89,17 +106,33 @@ class HttpClientSettingsTests {
 		assertThat(settings.connectTimeout()).isNull();
 		assertThat(settings.readTimeout()).isNull();
 		assertThat(settings.sslBundle()).isNull();
+		assertThat(settings.inetAddressFilter()).isNull();
+	}
+
+	@Test
+	void withInetAddressMatcherReturnsInstanceWithUpdatedInetAddressMatcher() {
+		InetAddressFilter inetAddressMatcher = mock();
+		HttpClientSettings settings = HttpClientSettings.defaults().withInetAddressFilter(inetAddressMatcher);
+		assertThat(settings.redirects()).isNull();
+		assertThat(settings.connectTimeout()).isNull();
+		assertThat(settings.readTimeout()).isNull();
+		assertThat(settings.sslBundle()).isNull();
+		assertThat(settings.inetAddressFilter()).isEqualTo(inetAddressMatcher);
 	}
 
 	@Test
 	void orElseReturnsNewInstanceWithUpdatedValues() {
-		SslBundle sslBundle = mock(SslBundle.class);
-		HttpClientSettings settings = new HttpClientSettings(null, ONE_SECOND, null, null)
-			.orElse(new HttpClientSettings(HttpRedirects.FOLLOW_WHEN_POSSIBLE, TWO_SECONDS, TWO_SECONDS, sslBundle));
+		SslBundle sslBundle = mock();
+		InetAddressFilter inetAddressMatcher = mock();
+		HttpClientSettings settings = new HttpClientSettings(null, null, ONE_SECOND, null, null, null)
+			.orElse(new HttpClientSettings(HttpCookieHandling.ENABLE, HttpRedirects.FOLLOW_WHEN_POSSIBLE, TWO_SECONDS,
+					TWO_SECONDS, sslBundle, inetAddressMatcher));
+		assertThat(settings.cookieHandling()).isEqualTo(HttpCookieHandling.ENABLE);
 		assertThat(settings.redirects()).isEqualTo(HttpRedirects.FOLLOW_WHEN_POSSIBLE);
 		assertThat(settings.connectTimeout()).isEqualTo(ONE_SECOND);
 		assertThat(settings.readTimeout()).isEqualTo(TWO_SECONDS);
 		assertThat(settings.sslBundle()).isEqualTo(sslBundle);
+		assertThat(settings.inetAddressFilter()).isEqualTo(inetAddressMatcher);
 	}
 
 	@Test
@@ -110,6 +143,7 @@ class HttpClientSettingsTests {
 		assertThat(settings.connectTimeout()).isNull();
 		assertThat(settings.readTimeout()).isNull();
 		assertThat(settings.sslBundle()).isSameAs(sslBundle);
+		assertThat(settings.inetAddressFilter()).isNull();
 	}
 
 }

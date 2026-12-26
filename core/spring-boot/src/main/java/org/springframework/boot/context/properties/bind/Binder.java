@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.context.properties.bind;
@@ -49,6 +38,7 @@ import org.springframework.format.support.DefaultFormattingConversionService;
 import org.springframework.lang.Contract;
 import org.springframework.util.Assert;
 import org.springframework.util.ConcurrentReferenceHashMap;
+import org.springframework.util.ObjectUtils;
 
 /**
  * A container object which Binds objects from one or more
@@ -177,8 +167,7 @@ public class Binder {
 			@Nullable Consumer<PropertyEditorRegistry> propertyEditorInitializer,
 			@Nullable BindHandler defaultBindHandler, @Nullable BindConstructorProvider constructorProvider) {
 		this(sources, placeholdersResolver,
-				(conversionService != null) ? Collections.singletonList(conversionService)
-						: (List<ConversionService>) null,
+				(conversionService != null) ? Collections.singletonList(conversionService) : null,
 				propertyEditorInitializer, defaultBindHandler, constructorProvider);
 	}
 
@@ -345,7 +334,6 @@ public class Binder {
 	 * @return the bound or created object
 	 * @since 2.2.0
 	 */
-	@SuppressWarnings("NullAway") // https://github.com/uber/NullAway/issues/1232
 	public <T> T bindOrCreate(ConfigurationPropertyName name, Bindable<T> target, @Nullable BindHandler handler) {
 		return bind(name, target, handler, true);
 	}
@@ -435,14 +423,16 @@ public class Binder {
 			}
 			catch (ConverterNotFoundException ex) {
 				// We might still be able to bind it using the recursive binders
-				Object instance = bindDataObject(name, target, handler, context, allowRecursiveBinding);
+				boolean fallbackToDefaultValue = ObjectUtils.isEmpty(property.getValue());
+				Object instance = bindDataObject(name, target, handler, context, allowRecursiveBinding,
+						fallbackToDefaultValue);
 				if (instance != null) {
 					return instance;
 				}
 				throw ex;
 			}
 		}
-		return bindDataObject(name, target, handler, context, allowRecursiveBinding);
+		return bindDataObject(name, target, handler, context, allowRecursiveBinding, false);
 	}
 
 	private @Nullable AggregateBinder<?> getAggregateBinder(Bindable<?> target, Context context) {
@@ -493,7 +483,7 @@ public class Binder {
 	}
 
 	private @Nullable Object bindDataObject(ConfigurationPropertyName name, Bindable<?> target, BindHandler handler,
-			Context context, boolean allowRecursiveBinding) {
+			Context context, boolean allowRecursiveBinding, boolean fallbackToDefaultValue) {
 		if (isUnbindableBean(name, target, context)) {
 			return null;
 		}
@@ -505,7 +495,8 @@ public class Binder {
 		DataObjectPropertyBinder propertyBinder = (propertyName, propertyTarget) -> bind(name.append(propertyName),
 				propertyTarget, handler, context, false, false);
 		Supplier<@Nullable Object> supplier = () -> fromDataObjectBinders(bindMethod,
-				(dataObjectBinder) -> dataObjectBinder.bind(name, target, context, propertyBinder));
+				(dataObjectBinder) -> dataObjectBinder.bind(name, target, context, propertyBinder,
+						fallbackToDefaultValue));
 		return context.withDataObject(type, supplier);
 	}
 

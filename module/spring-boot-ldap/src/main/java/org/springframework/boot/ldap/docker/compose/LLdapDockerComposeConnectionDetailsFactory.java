@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.ldap.docker.compose;
@@ -24,6 +13,7 @@ import org.springframework.boot.docker.compose.core.RunningService;
 import org.springframework.boot.docker.compose.service.connection.DockerComposeConnectionDetailsFactory;
 import org.springframework.boot.docker.compose.service.connection.DockerComposeConnectionSource;
 import org.springframework.boot.ldap.autoconfigure.LdapConnectionDetails;
+import org.springframework.boot.ssl.SslBundle;
 
 /**
  * {@link DockerComposeConnectionDetailsFactory} to create {@link LdapConnectionDetails}
@@ -56,17 +46,21 @@ class LLdapDockerComposeConnectionDetailsFactory extends DockerComposeConnection
 
 		private final String password;
 
+		private final @Nullable SslBundle sslBundle;
+
 		LLdapDockerComposeConnectionDetails(RunningService service) {
 			super(service);
+			this.sslBundle = getSslBundle(service);
 			Map<String, @Nullable String> env = service.env();
 			boolean usesTls = Boolean.parseBoolean(env.getOrDefault("LLDAP_LDAPS_OPTIONS__ENABLED", "false"));
 			String ldapPort = usesTls ? getFromEnv(env, "LLDAP_LDAPS_OPTIONS__PORT", "6360")
 					: getFromEnv(env, "LLDAP_LDAP_PORT", "3890");
 			this.urls = new String[] { "%s://%s:%d".formatted(usesTls ? "ldaps" : "ldap", service.host(),
-					service.ports().get(Integer.parseInt(ldapPort))) };
+					service.ports().getTcp(Integer.parseInt(ldapPort))) };
 			this.base = getFromEnv(env, "LLDAP_LDAP_BASE_DN", "dc=example,dc=com");
 			this.password = getFromEnv(env, "LLDAP_LDAP_USER_PASS", "password");
-			this.username = "cn=admin,ou=people,%s".formatted(this.base);
+			String userId = getFromEnv(env, "LLDAP_LDAP_USER_DN", "admin");
+			this.username = "cn=%s,ou=people,%s".formatted(userId, this.base);
 		}
 
 		private static String getFromEnv(Map<String, @Nullable String> env, String key, String defaultValue) {
@@ -92,6 +86,11 @@ class LLdapDockerComposeConnectionDetailsFactory extends DockerComposeConnection
 		@Override
 		public String getPassword() {
 			return this.password;
+		}
+
+		@Override
+		public @Nullable SslBundle getSslBundle() {
+			return this.sslBundle;
 		}
 
 	}

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jarmode.tools;
@@ -33,8 +22,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import org.springframework.boot.jarmode.tools.JarStructure.Entry;
 import org.springframework.boot.jarmode.tools.JarStructure.Entry.Type;
+import org.springframework.boot.loader.jarmode.JarModeErrorException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 /**
  * Tests for {@link IndexedJarStructure}.
@@ -42,6 +33,23 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Moritz Halbritter
  */
 class IndexedJarStructureTests {
+
+	private static final String WAR_MANIFEST = """
+			Manifest-Version: 1.0
+			Main-Class: org.springframework.boot.loader.launch.WarLauncher
+			Start-Class: org.springframework.boot.jarmode.tools.IndexedJarStructureTests
+			Spring-Boot-Version: 3.3.0-SNAPSHOT
+			Spring-Boot-Classes: WEB-INF/classes/
+			Spring-Boot-Lib: WEB-INF/lib/
+			Spring-Boot-Lib-Provided: WEB-INF/lib-provided/
+			Spring-Boot-Classpath-Index: WEB-INF/classpath.idx
+			Spring-Boot-Layers-Index: WEB-INF/layers.idx
+			""";
+
+	private static final String WAR_INDEX_FILE = """
+			- "WEB-INF/lib/spring-webmvc-6.1.4.jar"
+			- "WEB-INF/lib-provided/tomcat-embed-core-10.1.19.jar"
+			""";
 
 	@Test
 	void shouldResolveLibraryEntry() throws IOException {
@@ -51,6 +59,58 @@ class IndexedJarStructureTests {
 		assertThat(entry.location()).isEqualTo("spring-webmvc-6.1.4.jar");
 		assertThat(entry.originalLocation()).isEqualTo("BOOT-INF/lib/spring-webmvc-6.1.4.jar");
 		assertThat(entry.type()).isEqualTo(Type.LIBRARY);
+	}
+
+	@Test
+	void shouldResolveLibraryEntryFromWarProvidedLocation() throws IOException {
+		IndexedJarStructure structure = createWarStructure();
+		Entry entry = structure.resolve("WEB-INF/lib-provided/tomcat-embed-core-10.1.19.jar");
+		assertThat(entry).isNotNull();
+		assertThat(entry.location()).isEqualTo("tomcat-embed-core-10.1.19.jar");
+		assertThat(entry.originalLocation()).isEqualTo("WEB-INF/lib-provided/tomcat-embed-core-10.1.19.jar");
+		assertThat(entry.type()).isEqualTo(Type.LIBRARY);
+	}
+
+	@Test
+	void shouldCreateLauncherManifestForWarWithProvidedLibraries() throws IOException {
+		IndexedJarStructure structure = createWarStructure();
+		Manifest manifest = structure.createLauncherManifest(UnaryOperator.identity());
+		assertThat(getAttributes(manifest))
+			.containsEntry("Class-Path", "spring-webmvc-6.1.4.jar tomcat-embed-core-10.1.19.jar")
+			.doesNotContainKey("Spring-Boot-Lib-Provided");
+	}
+
+	@Test
+	void shouldResolveWarRootEntryAsWebResource() throws IOException {
+		IndexedJarStructure structure = createWarStructure();
+		Entry entry = structure.resolve("WEB-INF/jsp/hello.jsp");
+		assertThat(entry).isNotNull();
+		assertThat(entry.location()).isEqualTo("META-INF/resources/WEB-INF/jsp/hello.jsp");
+		assertThat(entry.originalLocation()).isEqualTo("WEB-INF/jsp/hello.jsp");
+		assertThat(entry.type()).isEqualTo(Type.WEB_RESOURCE);
+	}
+
+	@Test
+	void shouldNotResolveWarIndexFilesAsWebResources() throws IOException {
+		IndexedJarStructure structure = createWarStructure();
+		assertThat(structure.resolve("WEB-INF/classpath.idx")).isNull();
+		assertThat(structure.resolve("WEB-INF/layers.idx")).isNull();
+	}
+
+	@Test
+	void shouldNotResolveWarLibraryOrLoaderDirectoriesAsWebResources() throws IOException {
+		IndexedJarStructure structure = createWarStructure();
+		assertThat(structure.resolve("WEB-INF/lib/")).isNull();
+		assertThat(structure.resolve("WEB-INF/lib/doesnt-exist.jar")).isNull();
+		assertThat(structure.resolve("WEB-INF/lib-provided/")).isNull();
+		assertThat(structure.resolve("org/")).isNull();
+		assertThat(structure.resolve("org/springframework/boot/")).isNull();
+	}
+
+	@Test
+	void shouldNotResolveJarRootEntry() throws IOException {
+		IndexedJarStructure structure = createStructure();
+		assertThat(structure.resolve("index.html")).isNull();
 	}
 
 	@Test
@@ -113,6 +173,17 @@ class IndexedJarStructureTests {
 			.isEqualTo(Type.APPLICATION_CLASS_OR_RESOURCE);
 	}
 
+	@Test
+	void shouldFailWhenLibraryAndProvidedLibraryHaveSameName() {
+		String indexFile = """
+				- "WEB-INF/lib/utils-1.0.jar"
+				- "WEB-INF/lib-provided/utils-1.0.jar"
+				""";
+		assertThatExceptionOfType(JarModeErrorException.class).isThrownBy(() -> createWarStructure(indexFile))
+			.withMessage("Library name 'utils-1.0.jar' is used by both 'WEB-INF/lib/utils-1.0.jar' and "
+					+ "'WEB-INF/lib-provided/utils-1.0.jar'");
+	}
+
 	private Map<String, String> getAttributes(Manifest manifest) {
 		Map<String, String> result = new HashMap<>();
 		manifest.getMainAttributes().forEach((key, value) -> result.put(key.toString(), value.toString()));
@@ -120,7 +191,16 @@ class IndexedJarStructureTests {
 	}
 
 	private IndexedJarStructure createStructure() throws IOException {
-		return new IndexedJarStructure(createManifest(), createIndexFile());
+		return new IndexedJarStructure(createManifest(), createIndexFile(), ArchiveType.JAR);
+	}
+
+	private IndexedJarStructure createWarStructure() throws IOException {
+		return createWarStructure(WAR_INDEX_FILE);
+	}
+
+	private IndexedJarStructure createWarStructure(String indexFile) throws IOException {
+		Manifest manifest = new Manifest(new ByteArrayInputStream(WAR_MANIFEST.getBytes(StandardCharsets.UTF_8)));
+		return new IndexedJarStructure(manifest, indexFile, ArchiveType.WAR);
 	}
 
 	private String createIndexFile() {

@@ -1,26 +1,17 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.ldap.autoconfigure.embedded;
 
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLServerSocketFactory;
@@ -30,6 +21,7 @@ import com.unboundid.ldap.listener.InMemoryDirectoryServer;
 import com.unboundid.ldap.listener.InMemoryDirectoryServerConfig;
 import com.unboundid.ldap.listener.InMemoryListenerConfig;
 import com.unboundid.ldap.sdk.LDAPException;
+import com.unboundid.ldap.sdk.OperationType;
 import com.unboundid.ldap.sdk.schema.Schema;
 import com.unboundid.ldif.LDIFReader;
 import org.jspecify.annotations.Nullable;
@@ -50,6 +42,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.ldap.autoconfigure.LdapAutoConfiguration;
+import org.springframework.boot.ldap.autoconfigure.LdapConnectionDetails;
 import org.springframework.boot.ldap.autoconfigure.LdapProperties;
 import org.springframework.boot.ldap.autoconfigure.embedded.EmbeddedLdapAutoConfiguration.EmbeddedLdapAutoConfigurationRuntimeHints;
 import org.springframework.boot.ldap.autoconfigure.embedded.EmbeddedLdapProperties.Ssl;
@@ -70,7 +63,6 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.ldap.core.ContextSource;
-import org.springframework.ldap.core.support.LdapContextSource;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 
@@ -80,6 +72,8 @@ import org.springframework.util.StringUtils;
  * @author Eddú Meléndez
  * @author Mathieu Ouellet
  * @author Raja Kolli
+ * @author Moritz Halbritter
+ * @author Sean Xu
  * @since 4.0.0
  */
 @AutoConfiguration(before = LdapAutoConfiguration.class)
@@ -109,6 +103,11 @@ public final class EmbeddedLdapAutoConfiguration implements DisposableBean {
 		if (StringUtils.hasText(username) && StringUtils.hasText(password)) {
 			config.addAdditionalBindCredentials(username, password);
 		}
+		Set<OperationType> authenticationRequiredOperationTypes = this.embeddedProperties
+			.getAuthenticationRequiredOperationTypes();
+		if (!authenticationRequiredOperationTypes.isEmpty()) {
+			config.setAuthenticationRequiredOperationTypes(authenticationRequiredOperationTypes);
+		}
 		config.setListenerConfigs(createListenerConfig(sslBundles));
 		setSchema(config);
 		this.server = new InMemoryDirectoryServer(config);
@@ -120,23 +119,28 @@ public final class EmbeddedLdapAutoConfiguration implements DisposableBean {
 
 	private InMemoryListenerConfig createListenerConfig(ObjectProvider<SslBundles> sslBundles) throws LDAPException {
 		SslBundle sslBundle = getSslBundle(sslBundles.getIfAvailable());
+		InetAddress address = this.embeddedProperties.getAddress();
 		if (sslBundle != null) {
+			Assert.state(!sslBundle.getOptions().isSpecified(), "SSL options cannot be specified with embedded LDAP");
 			SSLContext sslContext = sslBundle.createSslContext();
 			SSLServerSocketFactory serverSocketFactory = sslContext.getServerSocketFactory();
 			SSLSocketFactory clientSocketFactory = sslContext.getSocketFactory();
-			return InMemoryListenerConfig.createLDAPSConfig("LDAPS", null, this.embeddedProperties.getPort(),
+			return InMemoryListenerConfig.createLDAPSConfig("LDAPS", address, this.embeddedProperties.getPort(),
 					serverSocketFactory, clientSocketFactory);
 		}
-		return InMemoryListenerConfig.createLDAPConfig("LDAP", this.embeddedProperties.getPort());
+		return InMemoryListenerConfig.createLDAPConfig("LDAP", address, this.embeddedProperties.getPort(), null);
 	}
 
 	private @Nullable SslBundle getSslBundle(@Nullable SslBundles sslBundles) {
 		Ssl ssl = this.embeddedProperties.getSsl();
-		if (ssl.isEnabled() && StringUtils.hasLength(ssl.getBundle())) {
-			Assert.notNull(sslBundles, "SSL bundle name has been set but no SSL bundles found in context");
-			return sslBundles.getBundle(ssl.getBundle());
+		if (!ssl.isEnabled()) {
+			return null;
 		}
-		return null;
+		String bundle = ssl.getBundle();
+		Assert.state(StringUtils.hasLength(bundle), "SSL is enabled but no SSL bundle has been set. "
+				+ "An SSL bundle providing the server's certificate and private key is required for LDAPS");
+		Assert.notNull(sslBundles, "SSL bundle name has been set but no SSL bundles found in context");
+		return sslBundles.getBundle(bundle);
 	}
 
 	private void setSchema(InMemoryDirectoryServerConfig config) {
@@ -239,17 +243,11 @@ public final class EmbeddedLdapAutoConfiguration implements DisposableBean {
 
 		@Bean
 		@DependsOn("directoryServer")
-		@ConditionalOnMissingBean
-		LdapContextSource ldapContextSource(Environment environment, LdapProperties properties,
-				EmbeddedLdapProperties embeddedProperties) {
-			LdapContextSource source = new LdapContextSource();
-			source.setBase(properties.getBase());
-			if (embeddedProperties.getCredential().isAvailable()) {
-				source.setUserDn(embeddedProperties.getCredential().getUsername());
-				source.setPassword(embeddedProperties.getCredential().getPassword());
-			}
-			source.setUrls(properties.determineUrls(environment));
-			return source;
+		@ConditionalOnMissingBean(LdapConnectionDetails.class)
+		EmbeddedLdapConnectionDetails embeddedLdapConnectionDetails(Environment environment, LdapProperties properties,
+				EmbeddedLdapProperties embeddedProperties, ObjectProvider<SslBundles> sslBundles) {
+			return new EmbeddedLdapConnectionDetails(environment, properties, embeddedProperties,
+					sslBundles.getIfAvailable());
 		}
 
 	}

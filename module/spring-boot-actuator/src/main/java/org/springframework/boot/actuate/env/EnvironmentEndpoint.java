@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.actuate.env;
@@ -23,11 +12,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import org.jspecify.annotations.Nullable;
 
+import org.springframework.boot.actuate.endpoint.InvalidEndpointRequestException;
 import org.springframework.boot.actuate.endpoint.OperationResponseBody;
 import org.springframework.boot.actuate.endpoint.SanitizableData;
 import org.springframework.boot.actuate.endpoint.Sanitizer;
@@ -87,9 +79,19 @@ public class EnvironmentEndpoint {
 
 	EnvironmentDescriptor getEnvironmentDescriptor(@Nullable String pattern, boolean showUnsanitized) {
 		if (StringUtils.hasText(pattern)) {
-			return getEnvironmentDescriptor(Pattern.compile(pattern).asPredicate(), showUnsanitized);
+			return getEnvironmentDescriptor(parsePattern(pattern).asPredicate(), showUnsanitized);
 		}
 		return getEnvironmentDescriptor((name) -> true, showUnsanitized);
+	}
+
+	private Pattern parsePattern(String pattern) {
+		try {
+			return Pattern.compile(pattern);
+		}
+		catch (PatternSyntaxException ex) {
+			throw new InvalidEndpointRequestException("Failed to parse regular expression",
+					"Invalid regular expression");
+		}
 	}
 
 	private EnvironmentDescriptor getEnvironmentDescriptor(Predicate<String> propertyNamePredicate,
@@ -196,11 +198,10 @@ public class EnvironmentEndpoint {
 	}
 
 	protected @Nullable Object stringifyIfNecessary(@Nullable Object value) {
-		if (value == null || ClassUtils.isPrimitiveOrWrapper(value.getClass())
-				|| Number.class.isAssignableFrom(value.getClass())) {
+		if (value == null || ClassUtils.isPrimitiveOrWrapper(value.getClass()) || value instanceof Number) {
 			return value;
 		}
-		if (CharSequence.class.isAssignableFrom(value.getClass())) {
+		if (value instanceof CharSequence) {
 			return value.toString();
 		}
 		return "Complex property type " + value.getClass().getName();
@@ -241,7 +242,7 @@ public class EnvironmentEndpoint {
 	/**
 	 * Description of an entry of the {@link Environment}.
 	 */
-	@JsonInclude(JsonInclude.Include.NON_NULL)
+	@JsonInclude(Include.NON_NULL)
 	public static final class EnvironmentEntryDescriptor {
 
 		private final @Nullable PropertySummaryDescriptor property;
@@ -281,7 +282,7 @@ public class EnvironmentEndpoint {
 	/**
 	 * Description of a particular entry of the {@link Environment}.
 	 */
-	@JsonInclude(JsonInclude.Include.NON_NULL)
+	@JsonInclude(Include.NON_NULL)
 	public static final class PropertySummaryDescriptor {
 
 		private final String source;
@@ -330,7 +331,7 @@ public class EnvironmentEndpoint {
 	/**
 	 * Description of a particular entry of {@link PropertySource}.
 	 */
-	@JsonInclude(JsonInclude.Include.NON_NULL)
+	@JsonInclude(Include.NON_NULL)
 	public static final class PropertySourceEntryDescriptor {
 
 		private final String name;
@@ -355,7 +356,7 @@ public class EnvironmentEndpoint {
 	/**
 	 * Description of a property's value, including its origin if available.
 	 */
-	@JsonInclude(JsonInclude.Include.NON_NULL)
+	@JsonInclude(Include.NON_NULL)
 	public static final class PropertyValueDescriptor {
 
 		private final @Nullable Object value;

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.devtools.restart;
@@ -33,6 +22,7 @@ import org.springframework.boot.devtools.restart.classloader.ClassLoaderFile;
 import org.springframework.boot.devtools.restart.classloader.ClassLoaderFile.Kind;
 import org.springframework.boot.devtools.restart.classloader.ClassLoaderFileURLStreamHandler;
 import org.springframework.boot.devtools.restart.classloader.ClassLoaderFiles;
+import org.springframework.boot.devtools.restart.classloader.ClassLoaderFiles.SourceDirectory;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.support.AbstractApplicationContext;
 import org.springframework.core.io.AbstractResource;
@@ -58,6 +48,7 @@ import org.springframework.web.context.support.ServletContextResourcePatternReso
  * @author Andy Wilkinson
  * @author Phillip Webb
  * @author Stephane Nicoll
+ * @author DongHoon Lee
  */
 final class ClassLoaderFilesResourcePatternResolver implements ResourcePatternResolver {
 
@@ -146,20 +137,33 @@ final class ClassLoaderFilesResourcePatternResolver implements ResourcePatternRe
 	}
 
 	private boolean isDeleted(Resource resource) {
-		for (Entry<String, ClassLoaderFile> entry : this.classLoaderFiles.getFileEntries()) {
-			try {
-				String name = entry.getKey();
+		String uri = null;
+		for (SourceDirectory sourceDirectory : this.classLoaderFiles.getSourceDirectories()) {
+			for (Entry<String, ClassLoaderFile> entry : sourceDirectory.getFilesEntrySet()) {
 				ClassLoaderFile file = entry.getValue();
-				if (file.getKind() == Kind.DELETED && resource.exists()
-						&& resource.getURI().toString().endsWith(name)) {
-					return true;
+				if (file.getKind() == Kind.DELETED) {
+					if (uri == null) {
+						uri = resolveUri(resource);
+					}
+					if (uri != null && uri.endsWith(entry.getKey())) {
+						return true;
+					}
 				}
-			}
-			catch (IOException ex) {
-				throw new IllegalStateException("Failed to retrieve URI from '" + resource + "'", ex);
 			}
 		}
 		return false;
+	}
+
+	private @Nullable String resolveUri(Resource resource) {
+		if (!resource.exists()) {
+			return null;
+		}
+		try {
+			return resource.getURI().toString();
+		}
+		catch (IOException ex) {
+			throw new IllegalStateException("Failed to resolve URI from '" + resource + "'", ex);
+		}
 	}
 
 	/**

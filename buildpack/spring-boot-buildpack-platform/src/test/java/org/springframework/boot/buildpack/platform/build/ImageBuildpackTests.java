@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.buildpack.platform.build;
@@ -24,8 +13,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
@@ -58,6 +50,7 @@ import static org.mockito.Mockito.mock;
  *
  * @author Scott Frederick
  * @author Phillip Webb
+ * @author Junhwan Choi
  */
 class ImageBuildpackTests extends AbstractJsonTests {
 
@@ -183,18 +176,91 @@ class ImageBuildpackTests extends AbstractJsonTests {
 		assertThat(buildpack).isNull();
 	}
 
+	@Test
+	void resolveWhenEntryWouldWriteOutsideOfDestinationThrowsException() throws Exception {
+		Image image = Image.of(getContent("buildpack-image.json"));
+		ImageReference imageReference = ImageReference.of("example/buildpack1:latest");
+		BuildpackResolverContext resolverContext = mock(BuildpackResolverContext.class);
+		given(resolverContext.getBuildpackLayersMetadata()).willReturn(BuildpackLayersMetadata.fromJson("{}"));
+		given(resolverContext.fetchImage(eq(imageReference), eq(ImageType.BUILDPACK))).willReturn(image);
+		willAnswer((invocation) -> withMockLayers(invocation, "..")).given(resolverContext)
+			.exportImageLayers(eq(imageReference), any());
+		BuildpackReference reference = BuildpackReference.of("example/buildpack1");
+		assertThatIllegalStateException().isThrownBy(() -> ImageBuildpack.resolve(resolverContext, reference))
+			.withMessage("Malformed zip entry name '../cnb/'");
+	}
+
+	@Test
+	void resolveWhenLayerCreationFailsDeletesLayerTempFiles() throws Exception {
+		File tempDir = new File(System.getProperty("java.io.tmpdir"));
+		Set<String> tempsBefore = listTempFileNames(tempDir, "create-builder-scratch-");
+		Image image = Image.of(getContent("buildpack-image.json"));
+		ImageReference imageReference = ImageReference.of("example/buildpack1:latest");
+		BuildpackResolverContext resolverContext = mock(BuildpackResolverContext.class);
+		given(resolverContext.getBuildpackLayersMetadata()).willReturn(BuildpackLayersMetadata.fromJson("{}"));
+		given(resolverContext.fetchImage(eq(imageReference), eq(ImageType.BUILDPACK))).willReturn(image);
+		willAnswer((invocation) -> withMockLayers(invocation, "..")).given(resolverContext)
+			.exportImageLayers(eq(imageReference), any());
+		BuildpackReference reference = BuildpackReference.of("example/buildpack1");
+		assertThatIllegalStateException().isThrownBy(() -> ImageBuildpack.resolve(resolverContext, reference))
+			.withMessage("Malformed zip entry name '../cnb/'");
+		Set<String> tempsAfter = new HashSet<>(listTempFileNames(tempDir, "create-builder-scratch-"));
+		tempsAfter.removeAll(tempsBefore);
+		assertThat(tempsAfter).as("layer temp files must be deleted when layer creation fails").isEmpty();
+	}
+
+	@Test
+	void resolveDeletesIntermediateSourceTarTempFiles() throws Exception {
+		File tempDir = new File(System.getProperty("java.io.tmpdir"));
+		Set<String> tempsBefore = listTempFileNames(tempDir, "create-builder-scratch-");
+		Image image = Image.of(getContent("buildpack-image.json"));
+		ImageReference imageReference = ImageReference.of("example/buildpack1:1.0.0");
+		BuildpackResolverContext resolverContext = mock(BuildpackResolverContext.class);
+		given(resolverContext.getBuildpackLayersMetadata()).willReturn(BuildpackLayersMetadata.fromJson("{}"));
+		given(resolverContext.fetchImage(eq(imageReference), eq(ImageType.BUILDPACK))).willReturn(image);
+		willAnswer(this::withMockLayers).given(resolverContext).exportImageLayers(eq(imageReference), any());
+		BuildpackReference reference = BuildpackReference.of("docker://example/buildpack1:1.0.0");
+		Buildpack buildpack = ImageBuildpack.resolve(resolverContext, reference);
+		assertThat(buildpack).isNotNull();
+		Set<String> createdOnResolve = new HashSet<>(listTempFileNames(tempDir, "create-builder-scratch-"));
+		createdOnResolve.removeAll(tempsBefore);
+		assertThat(createdOnResolve).as("intermediate source tar temp files must be deleted after createLayerFile")
+			.noneMatch((name) -> name.startsWith("create-builder-scratch-source-"));
+		assertThat(createdOnResolve).isNotEmpty();
+		assertAppliesExpectedLayers(buildpack);
+		Set<String> remainingCreated = new HashSet<>(listTempFileNames(tempDir, "create-builder-scratch-"));
+		remainingCreated.retainAll(createdOnResolve);
+		assertThat(remainingCreated).as("layer temp files created on resolve must be deleted after apply").isEmpty();
+	}
+
+	private Set<String> listTempFileNames(File tempDir, String prefix) {
+		File[] files = tempDir.listFiles((dir, name) -> name.startsWith(prefix));
+		if (files == null) {
+			return Collections.emptySet();
+		}
+		Set<String> names = new HashSet<>();
+		for (File file : files) {
+			names.add(file.getName());
+		}
+		return names;
+	}
+
 	private @Nullable Object withMockLayers(InvocationOnMock invocation) {
+		return withMockLayers(invocation, "");
+	}
+
+	private @Nullable Object withMockLayers(InvocationOnMock invocation, String entryPrefix) {
 		try {
 			IOBiConsumer<String, TarArchive> consumer = invocation.getArgument(1);
 			File tarFile = File.createTempFile("create-builder-test-", null);
 			try (TarArchiveOutputStream tarOut = new TarArchiveOutputStream(new FileOutputStream(tarFile))) {
 				tarOut.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX);
-				writeTarEntry(tarOut, "/cnb/");
-				writeTarEntry(tarOut, "/cnb/buildpacks/");
-				writeTarEntry(tarOut, "/cnb/buildpacks/example_buildpack/");
-				writeTarEntry(tarOut, "/cnb/buildpacks/example_buildpack/0.0.1/");
-				writeTarEntry(tarOut, "/cnb/buildpacks/example_buildpack/0.0.1/buildpack.toml");
-				writeTarEntry(tarOut, "/cnb/buildpacks/example_buildpack/0.0.1/" + this.longFilePath);
+				writeTarEntry(tarOut, entryPrefix + "/cnb/");
+				writeTarEntry(tarOut, entryPrefix + "/cnb/buildpacks/");
+				writeTarEntry(tarOut, entryPrefix + "/cnb/buildpacks/example_buildpack/");
+				writeTarEntry(tarOut, entryPrefix + "/cnb/buildpacks/example_buildpack/0.0.1/");
+				writeTarEntry(tarOut, entryPrefix + "/cnb/buildpacks/example_buildpack/0.0.1/buildpack.toml");
+				writeTarEntry(tarOut, entryPrefix + "/cnb/buildpacks/example_buildpack/0.0.1/" + this.longFilePath);
 				tarOut.finish();
 			}
 			try (FileInputStream tarFileStream = new FileInputStream(tarFile)) {

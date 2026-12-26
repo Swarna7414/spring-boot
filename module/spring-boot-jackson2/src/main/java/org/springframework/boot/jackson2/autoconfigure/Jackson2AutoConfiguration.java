@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jackson2.autoconfigure;
@@ -83,7 +72,7 @@ import org.springframework.util.ReflectionUtils;
  * @author Eddú Meléndez
  * @author Ralf Ueberfuhr
  * @since 4.0.0
- * @deprecated since 4.0.0 for removal in 4.2.0 in favor of Jackson 3.
+ * @deprecated since 4.0.0 for removal in 4.3.0 in favor of Jackson 3.
  */
 @AutoConfiguration
 @ConditionalOnClass(ObjectMapper.class)
@@ -157,18 +146,12 @@ public final class Jackson2AutoConfiguration {
 		@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
 		@ConditionalOnMissingBean
 		org.springframework.http.converter.json.Jackson2ObjectMapperBuilder jackson2ObjectMapperBuilder(
-				ApplicationContext applicationContext, List<Jackson2ObjectMapperBuilderCustomizer> customizers) {
+				ApplicationContext applicationContext,
+				ObjectProvider<Jackson2ObjectMapperBuilderCustomizer> customizers) {
 			org.springframework.http.converter.json.Jackson2ObjectMapperBuilder builder = new org.springframework.http.converter.json.Jackson2ObjectMapperBuilder();
 			builder.applicationContext(applicationContext);
-			customize(builder, customizers);
+			customizers.orderedStream().forEach((customizer) -> customizer.customize(builder));
 			return builder;
-		}
-
-		private void customize(org.springframework.http.converter.json.Jackson2ObjectMapperBuilder builder,
-				List<Jackson2ObjectMapperBuilderCustomizer> customizers) {
-			for (Jackson2ObjectMapperBuilderCustomizer customizer : customizers) {
-				customizer.customize(builder);
-			}
 		}
 
 	}
@@ -340,19 +323,15 @@ public final class Jackson2AutoConfiguration {
 					org.springframework.http.converter.json.Jackson2ObjectMapperBuilder builder) {
 				org.springframework.boot.jackson2.autoconfigure.Jackson2Properties.ConstructorDetectorStrategy strategy = this.jacksonProperties
 					.getConstructorDetector();
-				if (strategy != null) {
-					builder.postConfigurer((objectMapper) -> {
-						switch (strategy) {
-							case USE_PROPERTIES_BASED ->
-								objectMapper.setConstructorDetector(ConstructorDetector.USE_PROPERTIES_BASED);
-							case USE_DELEGATING ->
-								objectMapper.setConstructorDetector(ConstructorDetector.USE_DELEGATING);
-							case EXPLICIT_ONLY ->
-								objectMapper.setConstructorDetector(ConstructorDetector.EXPLICIT_ONLY);
-							default -> objectMapper.setConstructorDetector(ConstructorDetector.DEFAULT);
-						}
-					});
-				}
+				builder.postConfigurer((objectMapper) -> {
+					switch (strategy) {
+						case USE_PROPERTIES_BASED ->
+							objectMapper.setConstructorDetector(ConstructorDetector.USE_PROPERTIES_BASED);
+						case USE_DELEGATING -> objectMapper.setConstructorDetector(ConstructorDetector.USE_DELEGATING);
+						case EXPLICIT_ONLY -> objectMapper.setConstructorDetector(ConstructorDetector.EXPLICIT_ONLY);
+						default -> objectMapper.setConstructorDetector(ConstructorDetector.DEFAULT);
+					}
+				});
 			}
 
 		}

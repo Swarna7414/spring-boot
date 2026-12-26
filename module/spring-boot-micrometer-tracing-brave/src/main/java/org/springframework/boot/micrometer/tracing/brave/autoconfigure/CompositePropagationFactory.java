@@ -1,21 +1,11 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.tracing.brave.autoconfigure;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -228,6 +218,8 @@ class CompositePropagationFactory extends Propagation.Factory {
 	 */
 	private static class CompositePropagation implements Propagation<String> {
 
+		private static final Class<?> B3_PROPAGATION_CLASS = B3Propagation.get().getClass();
+
 		private final List<Propagation<String>> injectors;
 
 		private final List<Propagation<String>> extractors;
@@ -236,8 +228,31 @@ class CompositePropagationFactory extends Propagation.Factory {
 
 		CompositePropagation(PropagationFactories injectorFactories, PropagationFactories extractorFactories) {
 			this.injectors = injectorFactories.get();
-			this.extractors = extractorFactories.get();
-			this.keys = Stream.concat(keys(this.injectors), keys(this.extractors)).distinct().toList();
+			List<Propagation<String>> allExtractors = extractorFactories.get();
+			this.extractors = withoutRedundantB3Extractors(allExtractors);
+			this.keys = Stream.concat(keys(this.injectors), keys(allExtractors)).distinct().toList();
+		}
+
+		/**
+		 * Returns the given extractors without any B3 propagation after the first. A B3
+		 * propagation extracts both the single and the multiple headers formats,
+		 * whichever format it injects, so a second one would only repeat the same work.
+		 * @param extractors the extractors
+		 * @return the extractors without redundant B3 propagations
+		 */
+		private static List<Propagation<String>> withoutRedundantB3Extractors(List<Propagation<String>> extractors) {
+			List<Propagation<String>> result = new ArrayList<>(extractors.size());
+			boolean b3Added = false;
+			for (Propagation<String> extractor : extractors) {
+				if (B3_PROPAGATION_CLASS.isInstance(extractor)) {
+					if (b3Added) {
+						continue;
+					}
+					b3Added = true;
+				}
+				result.add(extractor);
+			}
+			return Collections.unmodifiableList(result);
 		}
 
 		private Stream<String> keys(List<Propagation<String>> propagations) {

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.r2dbc.docker.compose;
@@ -20,6 +9,8 @@ import java.util.Collections;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
@@ -32,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
  * @author Phillip Webb
  * @author Jinseong Hwang
  * @author Scott Frederick
+ * @author MyungJoo Song
  */
 class MariaDbEnvironmentTests {
 
@@ -39,14 +31,38 @@ class MariaDbEnvironmentTests {
 	void createWhenHasMariadbRandomRootPasswordThrowsException() {
 		assertThatIllegalStateException()
 			.isThrownBy(() -> new MariaDbEnvironment(Map.of("MARIADB_RANDOM_ROOT_PASSWORD", "true")))
-			.withMessage("MARIADB_RANDOM_ROOT_PASSWORD is not supported");
+			.withMessage("MARIADB_RANDOM_ROOT_PASSWORD is not supported without MARIADB_USER and MARIADB_PASSWORD");
 	}
 
 	@Test
 	void createWhenHasMysqlRandomRootPasswordThrowsException() {
 		assertThatIllegalStateException()
 			.isThrownBy(() -> new MariaDbEnvironment(Map.of("MYSQL_RANDOM_ROOT_PASSWORD", "true")))
-			.withMessage("MYSQL_RANDOM_ROOT_PASSWORD is not supported");
+			.withMessage("MYSQL_RANDOM_ROOT_PASSWORD is not supported without MYSQL_USER and MYSQL_PASSWORD");
+	}
+
+	@Test
+	void createWhenHasMariadbRandomRootPasswordAndMariadbUserWithoutPasswordThrowsException() {
+		assertThatIllegalStateException()
+			.isThrownBy(() -> new MariaDbEnvironment(
+					Map.of("MARIADB_RANDOM_ROOT_PASSWORD", "true", "MARIADB_USER", "myself", "MARIADB_DATABASE", "db")))
+			.withMessage("MARIADB_RANDOM_ROOT_PASSWORD is not supported without MARIADB_USER and MARIADB_PASSWORD");
+	}
+
+	@Test
+	void getUsernameAndPasswordWhenHasMariadbRandomRootPasswordAndMariadbUserAndPassword() {
+		MariaDbEnvironment environment = new MariaDbEnvironment(Map.of("MARIADB_RANDOM_ROOT_PASSWORD", "true",
+				"MARIADB_USER", "myself", "MARIADB_PASSWORD", "secret", "MARIADB_DATABASE", "db"));
+		assertThat(environment.getUsername()).isEqualTo("myself");
+		assertThat(environment.getPassword()).isEqualTo("secret");
+	}
+
+	@Test
+	void getUsernameAndPasswordWhenHasMysqlRandomRootPasswordAndMysqlUserAndPassword() {
+		MariaDbEnvironment environment = new MariaDbEnvironment(Map.of("MYSQL_RANDOM_ROOT_PASSWORD", "true",
+				"MYSQL_USER", "myself", "MYSQL_PASSWORD", "secret", "MYSQL_DATABASE", "db"));
+		assertThat(environment.getUsername()).isEqualTo("myself");
+		assertThat(environment.getPassword()).isEqualTo("secret");
 	}
 
 	@Test
@@ -139,9 +155,9 @@ class MariaDbEnvironmentTests {
 	}
 
 	@Test
-	void getPasswordWhenHasNoPasswordAndMariadbAllowEmptyPassword() {
+	void getPasswordWhenHasNoPasswordAndMariadbAllowEmptyRootPassword() {
 		MariaDbEnvironment environment = new MariaDbEnvironment(
-				Map.of("MARIADB_ALLOW_EMPTY_PASSWORD", "true", "MARIADB_DATABASE", "db"));
+				Map.of("MARIADB_ALLOW_EMPTY_ROOT_PASSWORD", "true", "MARIADB_DATABASE", "db"));
 		assertThat(environment.getPassword()).isEmpty();
 	}
 
@@ -155,22 +171,31 @@ class MariaDbEnvironmentTests {
 	@Test
 	void getDatabaseWhenHasMariadbDatabase() {
 		MariaDbEnvironment environment = new MariaDbEnvironment(
-				Map.of("MARIADB_ALLOW_EMPTY_PASSWORD", "true", "MARIADB_DATABASE", "db"));
+				Map.of("MARIADB_ALLOW_EMPTY_ROOT_PASSWORD", "true", "MARIADB_DATABASE", "db"));
 		assertThat(environment.getDatabase()).isEqualTo("db");
 	}
 
 	@Test
 	void getDatabaseWhenHasMysqlDatabase() {
 		MariaDbEnvironment environment = new MariaDbEnvironment(
-				Map.of("MARIADB_ALLOW_EMPTY_PASSWORD", "true", "MYSQL_DATABASE", "db"));
+				Map.of("MARIADB_ALLOW_EMPTY_ROOT_PASSWORD", "true", "MYSQL_DATABASE", "db"));
 		assertThat(environment.getDatabase()).isEqualTo("db");
 	}
 
 	@Test
 	void getDatabaseWhenHasMariadbAndMysqlDatabase() {
-		MariaDbEnvironment environment = new MariaDbEnvironment(
-				Map.of("MARIADB_ALLOW_EMPTY_PASSWORD", "true", "MARIADB_DATABASE", "db", "MYSQL_DATABASE", "otherdb"));
+		MariaDbEnvironment environment = new MariaDbEnvironment(Map.of("MARIADB_ALLOW_EMPTY_ROOT_PASSWORD", "true",
+				"MARIADB_DATABASE", "db", "MYSQL_DATABASE", "otherdb"));
 		assertThat(environment.getDatabase()).isEqualTo("db");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "MARIADB_DATABASE_FILE", "MARIADB_PASSWORD_FILE", "MARIADB_ROOT_PASSWORD_FILE",
+			"MARIADB_USER_FILE", "MYSQL_DATABASE_FILE", "MYSQL_PASSWORD_FILE", "MYSQL_ROOT_PASSWORD_FILE",
+			"MYSQL_USER_FILE" })
+	void createWhenHasFileEnvironmentVariableThrowsException(String variable) {
+		assertThatIllegalStateException().isThrownBy(() -> new MariaDbEnvironment(Map.of(variable, "bad")))
+			.withMessage("%s is not supported".formatted(variable));
 	}
 
 }

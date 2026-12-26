@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.logging.structured;
@@ -35,6 +24,7 @@ import org.springframework.boot.logging.structured.StructuredLoggingJsonProperti
 import org.springframework.boot.logging.structured.StructuredLoggingJsonProperties.StackTrace;
 import org.springframework.boot.logging.structured.StructuredLoggingJsonProperties.StackTrace.Root;
 import org.springframework.boot.logging.structured.StructuredLoggingJsonProperties.StructuredLoggingJsonPropertiesRuntimeHints;
+import org.springframework.core.env.Environment;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.util.ClassUtils;
 
@@ -116,44 +106,45 @@ class StructuredLoggingJsonPropertiesTests {
 		@Test
 		void createPrinterWhenEmptyReturnsNull() {
 			StackTrace properties = new StackTrace(null, null, null, null, null, null);
-			assertThat(properties.createPrinter()).isNull();
+			assertThat(properties.createPrinter(new MockEnvironment())).isNull();
 		}
 
 		@Test
 		void createPrinterWhenNoPrinterAndNotEmptyReturnsStandard() {
 			StackTrace properties = new StackTrace(null, Root.LAST, null, null, null, null);
-			assertThat(properties.createPrinter()).isInstanceOf(StandardStackTracePrinter.class);
+			assertThat(properties.createPrinter(new MockEnvironment())).isInstanceOf(StandardStackTracePrinter.class);
 		}
 
 		@Test
 		void createPrinterWhenLoggingSystemReturnsNull() {
 			StackTrace properties = new StackTrace("logging-system", null, null, null, null, null);
-			assertThat(properties.createPrinter()).isNull();
+			assertThat(properties.createPrinter(new MockEnvironment())).isNull();
 		}
 
 		@Test
 		void createPrinterWhenLoggingSystemRelaxedReturnsNull() {
 			StackTrace properties = new StackTrace("LoggingSystem", null, null, null, null, null);
-			assertThat(properties.createPrinter()).isNull();
+			assertThat(properties.createPrinter(new MockEnvironment())).isNull();
 		}
 
 		@Test
 		void createPrinterWhenStandardReturnsStandardPrinter() {
 			StackTrace properties = new StackTrace("standard", null, null, null, null, null);
-			assertThat(properties.createPrinter()).isInstanceOf(StandardStackTracePrinter.class);
+			assertThat(properties.createPrinter(new MockEnvironment())).isInstanceOf(StandardStackTracePrinter.class);
 		}
 
 		@Test
 		void createPrinterWhenStandardRelaxedReturnsStandardPrinter() {
 			StackTrace properties = new StackTrace("STANDARD", null, null, null, null, null);
-			assertThat(properties.createPrinter()).isInstanceOf(StandardStackTracePrinter.class);
+			assertThat(properties.createPrinter(new MockEnvironment())).isInstanceOf(StandardStackTracePrinter.class);
 		}
 
 		@Test
 		void createPrinterWhenStandardAppliesCustomizations() {
 			Exception exception = TestException.create();
 			StackTrace properties = new StackTrace(null, Root.FIRST, 300, 2, true, false);
-			StandardStackTracePrinter printer = (StandardStackTracePrinter) properties.createPrinter();
+			StandardStackTracePrinter printer = (StandardStackTracePrinter) properties
+				.createPrinter(new MockEnvironment());
 			assertThat(printer).isNotNull();
 			printer = printer.withLineSeparator("\n");
 			String actual = TestException.withoutLineNumbers(printer.printStackTraceToString(exception));
@@ -169,7 +160,7 @@ class StructuredLoggingJsonPropertiesTests {
 		void createPrinterWhenStandardWithHashesPrintsHash() {
 			Exception exception = TestException.create();
 			StackTrace properties = new StackTrace(null, null, null, null, null, true);
-			StackTracePrinter printer = properties.createPrinter();
+			StackTracePrinter printer = properties.createPrinter(new MockEnvironment());
 			assertThat(printer).isNotNull();
 			String actual = printer.printStackTraceToString(exception);
 			assertThat(actual).containsPattern("<#[0-9a-z]{8}>");
@@ -179,7 +170,7 @@ class StructuredLoggingJsonPropertiesTests {
 		void createPrinterWhenClassNameCreatesPrinter() {
 			Exception exception = TestException.create();
 			StackTrace properties = new StackTrace(TestStackTracePrinter.class.getName(), null, null, null, true, null);
-			StackTracePrinter printer = properties.createPrinter();
+			StackTracePrinter printer = properties.createPrinter(new MockEnvironment());
 			assertThat(printer).isNotNull();
 			assertThat(printer.printStackTraceToString(exception)).isEqualTo("java.lang.RuntimeException: exception");
 		}
@@ -187,9 +178,11 @@ class StructuredLoggingJsonPropertiesTests {
 		@Test
 		void createPrinterWhenClassNameInjectsConfiguredPrinter() {
 			Exception exception = TestException.create();
+			MockEnvironment environment = new MockEnvironment();
+			environment.setProperty("stracktracelineseparator", "!");
 			StackTrace properties = new StackTrace(TestStackTracePrinterCustomized.class.getName(), Root.FIRST, 300, 2,
 					true, null);
-			StackTracePrinter printer = properties.createPrinter();
+			StackTracePrinter printer = properties.createPrinter(environment);
 			assertThat(printer).isNotNull();
 			String actual = TestException.withoutLineNumbers(printer.printStackTraceToString(exception));
 			assertThat(actual).isEqualTo("RuntimeExceptionroot!	at org.springfr...");
@@ -242,9 +235,9 @@ class StructuredLoggingJsonPropertiesTests {
 
 		private final StandardStackTracePrinter printer;
 
-		TestStackTracePrinterCustomized(StandardStackTracePrinter printer) {
+		TestStackTracePrinterCustomized(StandardStackTracePrinter printer, Environment environment) {
 			this.printer = printer.withMaximumLength(40)
-				.withLineSeparator("!")
+				.withLineSeparator(environment.getProperty("stracktracelineseparator", "\n"))
 				.withFormatter((throwable) -> ClassUtils.getShortName(throwable.getClass()) + throwable.getMessage());
 		}
 

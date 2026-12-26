@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.json;
@@ -394,7 +383,7 @@ public interface JsonWriter<T> {
 
 		/**
 		 * Only include this member when an extracted value is not {@code null}.
-		 * @param extractor an function used to extract the value to test
+		 * @param extractor a function used to extract the value to test
 		 * @return a {@link Member} which may be configured further
 		 */
 		public Member<T> whenNotNull(Function<@Nullable T, ?> extractor) {
@@ -446,12 +435,12 @@ public interface JsonWriter<T> {
 		/**
 		 * Adapt the value by applying the given {@link Function}.
 		 * @param <R> the result type
-		 * @param extractor a {@link Extractor} to adapt the value
+		 * @param extractor an {@link Extractor} to adapt the value
 		 * @return a {@link Member} which may be configured further
 		 */
 		@SuppressWarnings("unchecked")
 		public <R> Member<R> as(Extractor<T, R> extractor) {
-			Assert.notNull(extractor, "'adapter' must not be null");
+			Assert.notNull(extractor, "'extractor' must not be null");
 			Member<R> result = (Member<R>) this;
 			result.valueExtractor = this.valueExtractor.as(extractor::extract);
 			return result;
@@ -459,7 +448,7 @@ public interface JsonWriter<T> {
 
 		/**
 		 * Add JSON name/value pairs by extracting values from a series of elements.
-		 * Typically used with a {@link Iterable#forEach(Consumer)} call, for example:
+		 * Typically used with an {@link Iterable#forEach(Consumer)} call, for example:
 		 *
 		 * <pre class="code">
 		 * members.add(Event::getTags).usingExtractedPairs(Iterable::forEach, pairExtractor);
@@ -501,7 +490,7 @@ public interface JsonWriter<T> {
 
 		/**
 		 * Add JSON name/value pairs by extracting values from a series of elements.
-		 * Typically used with a {@link Iterable#forEach(Consumer)} call, for example:
+		 * Typically used with an {@link Iterable#forEach(Consumer)} call, for example:
 		 *
 		 * <pre class="code">
 		 * members.add(Event::getTags).usingExtractedPairs(Iterable::forEach, Tag::getName, Tag::getValue);
@@ -662,6 +651,9 @@ public interface JsonWriter<T> {
 		private @Nullable WritableJson getWritableJsonToWrite(@Nullable T extracted, JsonValueWriter valueWriter) {
 			BiConsumer<T, BiConsumer<?, ?>> pairs = this.pairs;
 			if (pairs != null) {
+				if (this.name != null) {
+					return (out) -> valueWriter.writeObject((outPairs) -> pairs.accept(extracted, outPairs));
+				}
 				return (out) -> valueWriter.writePairs((outPairs) -> pairs.accept(extracted, outPairs));
 			}
 			Members<T> members = this.members;

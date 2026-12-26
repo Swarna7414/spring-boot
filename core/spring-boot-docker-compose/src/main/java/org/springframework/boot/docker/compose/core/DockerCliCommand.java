@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.docker.compose.core;
@@ -77,12 +66,15 @@ abstract sealed class DockerCliCommand<R> {
 	}
 
 	@SuppressWarnings("unchecked")
-	R deserialize(String json) {
+	R convert(String response) {
 		if (this.responseType == None.class) {
 			return (R) None.INSTANCE;
 		}
-		return (R) ((!this.listResponse) ? DockerJson.deserialize(json, this.responseType)
-				: DockerJson.deserializeToList(json, this.responseType));
+		if (this.responseType == String.class) {
+			return (R) response;
+		}
+		return (R) ((!this.listResponse) ? DockerJson.deserialize(response, this.responseType)
+				: DockerJson.deserializeToList(response, this.responseType));
 	}
 
 	@Override
@@ -247,6 +239,17 @@ abstract sealed class DockerCliCommand<R> {
 			command.add(Long.toString(timeout.toSeconds()));
 			command.addAll(arguments);
 			return command.toArray(String[]::new);
+		}
+
+	}
+
+	/**
+	 * The {@code docker compose logs} command.
+	 */
+	static final class ComposeLogs extends DockerCliCommand<String> {
+
+		ComposeLogs() {
+			super(Type.DOCKER_COMPOSE, String.class, false, "logs");
 		}
 
 	}

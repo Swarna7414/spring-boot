@@ -1,0 +1,17 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+plugins {
+	id "org.springframework.boot.starter"
+}
+
+description = "Starter for using Spring gRPC server"
+
+dependencies {
+	api(project(":starter:spring-boot-starter"))
+	api(project(":module:spring-boot-grpc-server"))
+	api("io.grpc:grpc-netty")
+	api("io.grpc:grpc-services")
+}

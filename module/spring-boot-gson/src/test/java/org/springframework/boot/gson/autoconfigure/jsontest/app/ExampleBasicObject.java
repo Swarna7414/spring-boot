@@ -1,20 +1,13 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.gson.autoconfigure.jsontest.app;
+
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Example object to read/write as JSON.
@@ -23,9 +16,9 @@ package org.springframework.boot.gson.autoconfigure.jsontest.app;
  */
 public class ExampleBasicObject {
 
-	private String value;
+	private @Nullable String value;
 
-	public String getValue() {
+	public @Nullable String getValue() {
 		return this.value;
 	}
 
@@ -36,14 +29,14 @@ public class ExampleBasicObject {
 	@Override
 	public boolean equals(Object obj) {
 		if (obj != null && obj.getClass() == getClass()) {
-			return this.value.equals(((ExampleBasicObject) obj).value);
+			return Objects.equals(this.value, ((ExampleBasicObject) obj).value);
 		}
 		return false;
 	}
 
 	@Override
 	public int hashCode() {
-		return this.value.hashCode();
+		return Objects.hashCode(this.value);
 	}
 
 }

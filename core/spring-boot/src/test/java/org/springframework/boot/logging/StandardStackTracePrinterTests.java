@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.logging;
@@ -22,6 +11,8 @@ import java.io.Writer;
 import java.util.Objects;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.util.ClassUtils;
 
@@ -32,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
  * Tests for {@link StandardStackTracePrinter}.
  *
  * @author Phillip Webb
+ * @author Raunak Kumar Pandey
  */
 class StandardStackTracePrinterTests {
 
@@ -145,7 +137,13 @@ class StandardStackTracePrinterTests {
 	void withMaximumLengthWhenNegativeThrowsException() {
 		assertThatIllegalArgumentException()
 			.isThrownBy(() -> StandardStackTracePrinter.rootFirst().withMaximumLength(0))
-			.withMessage("'maximumLength' must be positive");
+			.withMessage("'maximumLength' must be 3 or higher");
+	}
+
+	@Test
+	void withMaximumLengthWhenLengthIsTooShortThrowsException() {
+		assertThatIllegalArgumentException().isThrownBy(() -> StandardStackTracePrinter.rootLast().withMaximumLength(2))
+			.withMessage("'maximumLength' must be 3 or higher");
 	}
 
 	@Test
@@ -153,6 +151,36 @@ class StandardStackTracePrinterTests {
 		Throwable exception = TestException.create();
 		StandardStackTracePrinter printer = StandardStackTracePrinter.rootFirst().withMaximumLength(14);
 		assertThat(printer.printStackTraceToString(exception)).isEqualTo("java.lang.R...");
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { 0, 1, 2 })
+	void withMaximumLengthWhenStackTraceFitsDoesNotTruncate(int extraLength) {
+		Throwable exception = TestException.create();
+		StandardStackTracePrinter printer = StandardStackTracePrinter.rootLast().withLineSeparator("\n");
+		String complete = printer.printStackTraceToString(exception);
+		String actual = printer.withMaximumLength(complete.length() + extraLength).printStackTraceToString(exception);
+		assertThat(actual).isEqualTo(complete);
+	}
+
+	@Test
+	void withMaximumLengthAtLineBoundaryIndicatesTruncation() {
+		Throwable exception = TestException.create();
+		StandardStackTracePrinter printer = StandardStackTracePrinter.rootLast().withLineSeparator("\n");
+		String complete = printer.printStackTraceToString(exception);
+		int maximumLength = complete.indexOf('\n') + 1 + 3;
+		String actual = printer.withMaximumLength(maximumLength).printStackTraceToString(exception);
+		assertThat(actual).isEqualTo(complete.substring(0, maximumLength - 3) + "...");
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { 3, 4, 14, 32, 100 })
+	void withMaximumLengthIncludesEllipsisWithinLimit(int maximumLength) {
+		Throwable exception = TestException.create();
+		StandardStackTracePrinter printer = StandardStackTracePrinter.rootLast().withLineSeparator("\n");
+		String complete = printer.printStackTraceToString(exception);
+		String expected = complete.substring(0, maximumLength - 3) + "...";
+		assertThat(printer.withMaximumLength(maximumLength).printStackTraceToString(exception)).isEqualTo(expected);
 	}
 
 	@Test
@@ -337,21 +365,21 @@ class StandardStackTracePrinterTests {
 		Throwable exception = TestException.create();
 		StandardStackTracePrinter printer = StandardStackTracePrinter.rootLast()
 			.withHashes((frame) -> Objects.hash(frame.getClassName(), frame.getMethodName()));
-		assertThat(printer.printStackTraceToString(exception)).isEqualToNormalizingNewlines("""
+		assertThatCleanedStackTraceMatches(printer, exception, """
 				<#cc3eebec> java.lang.RuntimeException: exception
-					at org.springframework.boot.logging.TestException.actualCreateException(TestException.java:69)
-					at org.springframework.boot.logging.TestException.createException(TestException.java:65)
-					at org.springframework.boot.logging.TestException.createTestException(TestException.java:55)
-					at org.springframework.boot.logging.TestException$CreatorThread.run(TestException.java:83)
+					at org.springframework.boot.logging.TestException.actualCreateException(TestException.java:NN)
+					at org.springframework.boot.logging.TestException.createException(TestException.java:NN)
+					at org.springframework.boot.logging.TestException.createTestException(TestException.java:NN)
+					at org.springframework.boot.logging.TestException$CreatorThread.run(TestException.java:NN)
 					Suppressed: <#834defc3> java.lang.RuntimeException: suppressed
-						at org.springframework.boot.logging.TestException.createTestException(TestException.java:56)
+						at org.springframework.boot.logging.TestException.createTestException(TestException.java:NN)
 						... 1 more
 				Caused by: <#611639c5> java.lang.RuntimeException: cause
-					at org.springframework.boot.logging.TestException.createCause(TestException.java:61)
-					at org.springframework.boot.logging.TestException.createTestException(TestException.java:54)
+					at org.springframework.boot.logging.TestException.createCause(TestException.java:NN)
+					at org.springframework.boot.logging.TestException.createTestException(TestException.java:NN)
 					... 1 more
 				Caused by: <#834defc3> java.lang.RuntimeException: root
-					at org.springframework.boot.logging.TestException.createTestException(TestException.java:53)
+					at org.springframework.boot.logging.TestException.createTestException(TestException.java:NN)
 					... 1 more
 				""");
 	}

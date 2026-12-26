@@ -1,20 +1,11 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.data.cassandra.domain.city;
+
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.data.cassandra.core.mapping.CassandraType;
 import org.springframework.data.cassandra.core.mapping.CassandraType.Name;
@@ -27,21 +18,21 @@ public class City {
 
 	@PrimaryKey
 	@CassandraType(type = Name.BIGINT)
-	private Long id;
+	private @Nullable Long id;
 
 	@Column
-	private String name;
+	private @Nullable String name;
 
 	@Column
-	private String state;
+	private @Nullable String state;
 
 	@Column
-	private String country;
+	private @Nullable String country;
 
 	@Column
-	private String map;
+	private @Nullable String map;
 
-	public Long getId() {
+	public @Nullable Long getId() {
 		return this.id;
 	}
 
@@ -49,7 +40,7 @@ public class City {
 		this.id = id;
 	}
 
-	public String getName() {
+	public @Nullable String getName() {
 		return this.name;
 	}
 
@@ -57,7 +48,7 @@ public class City {
 		this.name = name;
 	}
 
-	public String getState() {
+	public @Nullable String getState() {
 		return this.state;
 	}
 
@@ -65,7 +56,7 @@ public class City {
 		this.state = state;
 	}
 
-	public String getCountry() {
+	public @Nullable String getCountry() {
 		return this.country;
 	}
 
@@ -73,7 +64,7 @@ public class City {
 		this.country = country;
 	}
 
-	public String getMap() {
+	public @Nullable String getMap() {
 		return this.map;
 	}
 

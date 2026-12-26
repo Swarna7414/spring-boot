@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.web.server;
@@ -20,7 +9,9 @@ import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -33,6 +24,7 @@ import org.springframework.boot.ssl.SslBundles;
 import org.springframework.boot.web.error.ErrorPage;
 import org.springframework.boot.web.server.Ssl.ServerNameSslBundle;
 import org.springframework.util.Assert;
+import org.springframework.util.FileSystemUtils;
 
 /**
  * Abstract base class for {@link ConfigurableWebServerFactory} implementations.
@@ -64,6 +56,8 @@ public abstract class AbstractConfigurableWebServerFactory implements Configurab
 	private @Nullable Compression compression;
 
 	private @Nullable String serverHeader;
+
+	private @Nullable ForwardedRequestHeaders forwardedRequestHeaders;
 
 	private Shutdown shutdown = Shutdown.IMMEDIATE;
 
@@ -179,6 +173,15 @@ public abstract class AbstractConfigurableWebServerFactory implements Configurab
 		this.serverHeader = serverHeader;
 	}
 
+	public @Nullable ForwardedRequestHeaders getForwardedRequestHeaders() {
+		return this.forwardedRequestHeaders;
+	}
+
+	@Override
+	public void setForwardedRequestHeaders(@Nullable ForwardedRequestHeaders forwardedRequestHeaders) {
+		this.forwardedRequestHeaders = forwardedRequestHeaders;
+	}
+
 	@Override
 	public void setShutdown(Shutdown shutdown) {
 		this.shutdown = shutdown;
@@ -215,7 +218,9 @@ public abstract class AbstractConfigurableWebServerFactory implements Configurab
 	 * Return the absolute temp dir for given web server.
 	 * @param prefix server name
 	 * @return the temp dir for given server.
+	 * @deprecated since 4.1.0 for removal in 4.3.0 in favor of {@link TempDirs}.
 	 */
+	@Deprecated(since = "4.1.0", forRemoval = true)
 	protected final File createTempDir(String prefix) {
 		try {
 			File tempDir = Files.createTempDirectory(prefix + "." + getPort() + ".").toFile();
@@ -226,6 +231,56 @@ public abstract class AbstractConfigurableWebServerFactory implements Configurab
 			throw new WebServerException(
 					"Unable to create tempDir. java.io.tmpdir is set to " + System.getProperty("java.io.tmpdir"), ex);
 		}
+	}
+
+	/**
+	 * Manages temporary directories.
+	 *
+	 * @since 4.1.0
+	 */
+	public static class TempDirs {
+
+		private final Set<Path> dirs = new HashSet<>();
+
+		private final int port;
+
+		public TempDirs(int port) {
+			this.port = port;
+		}
+
+		/**
+		 * Creates a temporary directory and registers it for {@link #cleanup cleanup}.
+		 * @param prefix the directory prefix
+		 * @return the path to the temporary directory
+		 */
+		public Path createTempDir(String prefix) {
+			try {
+				Path directory = Files.createTempDirectory(prefix + "." + this.port + ".").toAbsolutePath();
+				this.dirs.add(directory);
+				return directory;
+			}
+			catch (IOException ex) {
+				throw new WebServerException(
+						"Unable to create tempDir. java.io.tmpdir is set to " + System.getProperty("java.io.tmpdir"),
+						ex);
+			}
+		}
+
+		/**
+		 * Deletes all created temporary directories.
+		 */
+		public void cleanup() {
+			for (Path dir : this.dirs) {
+				try {
+					FileSystemUtils.deleteRecursively(dir);
+				}
+				catch (IOException ex) {
+					// Ignore
+				}
+			}
+			this.dirs.clear();
+		}
+
 	}
 
 }

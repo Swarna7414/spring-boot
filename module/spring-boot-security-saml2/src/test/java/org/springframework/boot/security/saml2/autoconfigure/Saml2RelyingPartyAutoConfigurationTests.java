@@ -1,22 +1,12 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.security.saml2.autoconfigure;
 
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.List;
 
 import jakarta.servlet.Filter;
@@ -43,6 +33,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.security.config.BeanIds;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.saml2.provider.service.metadata.OpenSaml5MetadataResolver;
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistration;
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrationRepository;
 import org.springframework.security.saml2.provider.service.registration.Saml2MessageBinding;
@@ -63,6 +54,7 @@ import static org.mockito.Mockito.mock;
  * @author Moritz Halbritter
  * @author Lasse Lindqvist
  * @author Scott Frederick
+ * @author WooSeung Kim
  */
 class Saml2RelyingPartyAutoConfigurationTests {
 
@@ -102,7 +94,7 @@ class Saml2RelyingPartyAutoConfigurationTests {
 		this.contextRunner.withPropertyValues(getPropertyValues()).run((context) -> {
 			RelyingPartyRegistrationRepository repository = context.getBean(RelyingPartyRegistrationRepository.class);
 			RelyingPartyRegistration registration = repository.findByRegistrationId("foo");
-
+			assertThat(registration).isNotNull();
 			assertThat(registration.getAssertingPartyMetadata().getSingleSignOnServiceLocation())
 				.isEqualTo("https://simplesaml-for-spring-saml.cfapps.io/saml2/idp/SSOService.php");
 			assertThat(registration.getAssertingPartyMetadata().getEntityId())
@@ -175,6 +167,7 @@ class Saml2RelyingPartyAutoConfigurationTests {
 					RelyingPartyRegistrationRepository repository = context
 						.getBean(RelyingPartyRegistrationRepository.class);
 					RelyingPartyRegistration registration = repository.findByRegistrationId("foo");
+					assertThat(registration).isNotNull();
 					assertThat(registration.getAssertingPartyMetadata().getSingleSignOnServiceBinding())
 						.isEqualTo(Saml2MessageBinding.POST);
 				});
@@ -195,6 +188,7 @@ class Saml2RelyingPartyAutoConfigurationTests {
 					RelyingPartyRegistrationRepository repository = context
 						.getBean(RelyingPartyRegistrationRepository.class);
 					RelyingPartyRegistration registration = repository.findByRegistrationId("foo");
+					assertThat(registration).isNotNull();
 					assertThat(registration.getAssertingPartyMetadata().getSingleSignOnServiceBinding())
 						.isEqualTo(Saml2MessageBinding.REDIRECT);
 				});
@@ -207,8 +201,23 @@ class Saml2RelyingPartyAutoConfigurationTests {
 		this.contextRunner.withPropertyValues(getPropertyValuesWithoutSsoBinding()).run((context) -> {
 			RelyingPartyRegistrationRepository repository = context.getBean(RelyingPartyRegistrationRepository.class);
 			RelyingPartyRegistration registration = repository.findByRegistrationId("foo");
+			assertThat(registration).isNotNull();
 			assertThat(registration.getAssertingPartyMetadata().getSingleSignOnServiceBinding())
 				.isEqualTo(Saml2MessageBinding.REDIRECT);
+		});
+	}
+
+	@Test
+	@WithPackageResources({ "certificate-location", "private-key-location" })
+	void autoconfigurationWhenSingleLogoutBindingNotSetShouldUsePostBinding() {
+		this.contextRunner.withPropertyValues(getPropertyValuesWithoutSingleLogoutBinding()).run((context) -> {
+			RelyingPartyRegistrationRepository repository = context.getBean(RelyingPartyRegistrationRepository.class);
+			RelyingPartyRegistration registration = repository.findByRegistrationId("foo");
+			assertThat(registration).isNotNull();
+			assertThat(registration.getSingleLogoutServiceLocation()).isNotNull();
+			assertThat(registration.getSingleLogoutServiceBindings()).containsExactly(Saml2MessageBinding.POST);
+			assertThat(new OpenSaml5MetadataResolver().resolve(registration))
+				.contains("SingleLogoutService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST\"");
 		});
 	}
 
@@ -292,6 +301,7 @@ class Saml2RelyingPartyAutoConfigurationTests {
 					RelyingPartyRegistrationRepository repository = context
 						.getBean(RelyingPartyRegistrationRepository.class);
 					RelyingPartyRegistration registration = repository.findByRegistrationId("foo");
+					assertThat(registration).isNotNull();
 					assertThat(registration.getAssertingPartyMetadata().getWantAuthnRequestsSigned()).isTrue();
 				});
 		}
@@ -336,8 +346,7 @@ class Saml2RelyingPartyAutoConfigurationTests {
 	void causesManagementWebSecurityAutoConfigurationToBackOff() {
 		WebApplicationContextRunner contextRunner = this.contextRunner.withConfiguration(
 				AutoConfigurations.of(ManagementWebSecurityAutoConfiguration.class, WebMvcAutoConfiguration.class));
-		assertThat(contextRunner
-			.run((context) -> assertThat(context).hasSingleBean(ManagementWebSecurityAutoConfiguration.class)));
+		contextRunner.run((context) -> assertThat(context).hasSingleBean(ManagementWebSecurityAutoConfiguration.class));
 		contextRunner.withPropertyValues(PREFIX
 				+ ".simplesamlphp.assertingparty.single-sign-on.url=https://simplesaml-for-spring-saml/SSOService.php",
 				PREFIX + ".simplesamlphp.assertingparty.single-sign-on.sign-request=false",
@@ -364,9 +373,16 @@ class Saml2RelyingPartyAutoConfigurationTests {
 				RelyingPartyRegistrationRepository repository = context
 					.getBean(RelyingPartyRegistrationRepository.class);
 				RelyingPartyRegistration registration = repository.findByRegistrationId("foo");
+				assertThat(registration).isNotNull();
 				assertThat(registration.getAssertingPartyMetadata().getEntityId()).isEqualTo(expected);
 			});
 		}
+	}
+
+	private String[] getPropertyValuesWithoutSingleLogoutBinding() {
+		return Arrays.stream(getPropertyValues())
+			.filter((property) -> !property.startsWith(PREFIX + ".foo.singlelogout.binding="))
+			.toArray(String[]::new);
 	}
 
 	private String[] getPropertyValuesWithoutSsoBinding() {

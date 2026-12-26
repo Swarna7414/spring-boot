@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.tracing.brave.autoconfigure;
@@ -26,8 +15,10 @@ import brave.Span;
 import brave.SpanCustomizer;
 import brave.Tracer;
 import brave.Tracing;
+import brave.baggage.BaggageFields;
 import brave.baggage.BaggagePropagation;
 import brave.baggage.CorrelationScopeConfig.SingleCorrelationField;
+import brave.context.slf4j.MDCScopeDecorator;
 import brave.handler.SpanHandler;
 import brave.propagation.CurrentTraceContext;
 import brave.propagation.CurrentTraceContext.ScopeDecorator;
@@ -39,6 +30,7 @@ import io.micrometer.observation.Observation;
 import io.micrometer.observation.Observation.Scope;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.brave.bridge.BraveBaggageManager;
+import io.micrometer.tracing.brave.bridge.BravePropagator;
 import io.micrometer.tracing.brave.bridge.BraveSpanCustomizer;
 import io.micrometer.tracing.brave.bridge.BraveTracer;
 import io.micrometer.tracing.brave.bridge.CompositeSpanHandler;
@@ -46,7 +38,7 @@ import io.micrometer.tracing.brave.bridge.W3CPropagation;
 import io.micrometer.tracing.exporter.SpanExportingPredicate;
 import io.micrometer.tracing.exporter.SpanFilter;
 import io.micrometer.tracing.exporter.SpanReporter;
-import org.assertj.core.api.Assertions;
+import io.micrometer.tracing.propagation.Propagator;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 
@@ -63,6 +55,7 @@ import org.springframework.core.annotation.Order;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatException;
+import static org.assertj.core.api.Assertions.fail;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -124,6 +117,15 @@ class BraveAutoConfigurationTests {
 	@Test
 	void shouldSupplyMicrometerBeans() {
 		this.contextRunner.run((context) -> assertThat(context).hasSingleBean(BraveTracer.class));
+	}
+
+	@Test
+	void shouldNotSupplyBravePropagatorWhenPropagatorBeanIsPresent() {
+		this.contextRunner.withUserConfiguration(PropagatorConfiguration.class).run((context) -> {
+			assertThat(context).hasSingleBean(Propagator.class);
+			assertThat(context).hasBean("customPropagator");
+			assertThat(context).doesNotHaveBean(BravePropagator.class);
+		});
 	}
 
 	@Test
@@ -245,6 +247,20 @@ class BraveAutoConfigurationTests {
 	void shouldSupplyMdcCorrelationScopeDecoratorIfBaggageCorrelationDisabled() {
 		this.contextRunner.withPropertyValues("management.tracing.baggage.correlation.enabled=false")
 			.run((context) -> assertThat(context).hasBean("mdcCorrelationScopeDecoratorBuilder"));
+	}
+
+	/**
+	 * Guards the assumption behind the {@code clear()} call that
+	 * {@code BravePropagationConfigurations} makes when the MDC keys have been
+	 * customized: if Brave ever adds another default correlation field, this fails
+	 * instead of that field silently disappearing from the MDC of applications using
+	 * custom keys.
+	 */
+	@Test
+	void shouldOnlyHaveTraceIdAndSpanIdCorrelationFieldsByDefaultInBrave() {
+		assertThat(MDCScopeDecorator.newBuilder().configs())
+			.extracting((config) -> ((SingleCorrelationField) config).name())
+			.containsExactlyInAnyOrder(BaggageFields.TRACE_ID.name(), BaggageFields.SPAN_ID.name());
 	}
 
 	@Test
@@ -401,7 +417,7 @@ class BraveAutoConfigurationTests {
 		if (factory instanceof CompositePropagationFactory compositePropagationFactory) {
 			return compositePropagationFactory.getInjectors().toList();
 		}
-		Assertions.fail("Expected CompositePropagationFactory, found %s".formatted(factory.getClass()));
+		fail("Expected CompositePropagationFactory, found %s".formatted(factory.getClass()));
 		throw new AssertionError("Unreachable");
 	}
 
@@ -531,6 +547,16 @@ class BraveAutoConfigurationTests {
 		@Bean
 		io.micrometer.tracing.SpanCustomizer customMicrometerSpanCustomizer() {
 			return mock(io.micrometer.tracing.SpanCustomizer.class);
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class PropagatorConfiguration {
+
+		@Bean
+		Propagator customPropagator() {
+			return mock(Propagator.class);
 		}
 
 	}

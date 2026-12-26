@@ -1,22 +1,13 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.context.config;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
@@ -205,8 +196,8 @@ class StandardConfigDataLocationResolverTests {
 				this.resourceLoader);
 		StandardConfigDataReference parentReference = new StandardConfigDataReference(
 				ConfigDataLocation.of("classpath:configdata/properties/application.properties"), null,
-				"classpath:configdata/properties/application", null, "properties",
-				new PropertiesPropertySourceLoader());
+				"classpath:configdata/properties/application", null, "properties", new PropertiesPropertySourceLoader(),
+				null);
 		ClassPathResource parentResource = new ClassPathResource("configdata/properties/application.properties");
 		StandardConfigDataResource parent = new StandardConfigDataResource(parentReference, parentResource);
 		given(this.context.getParent()).willReturn(parent);
@@ -226,7 +217,7 @@ class StandardConfigDataLocationResolverTests {
 				this.resourceLoader);
 		StandardConfigDataReference parentReference = new StandardConfigDataReference(
 				ConfigDataLocation.of("optional:classpath:configdata/"), null, "classpath:config/specific", null,
-				"properties", new PropertiesPropertySourceLoader());
+				"properties", new PropertiesPropertySourceLoader(), null);
 		ClassPathResource parentResource = new ClassPathResource("config/specific.properties");
 		StandardConfigDataResource parent = new StandardConfigDataResource(parentReference, parentResource);
 		given(this.context.getParent()).willReturn(parent);
@@ -241,7 +232,7 @@ class StandardConfigDataLocationResolverTests {
 		ConfigDataLocation location = ConfigDataLocation.of("application.other");
 		StandardConfigDataReference parentReference = new StandardConfigDataReference(
 				ConfigDataLocation.of("classpath:configdata/properties/application.properties"), null,
-				"configdata/properties/application", null, "properties", new PropertiesPropertySourceLoader());
+				"configdata/properties/application", null, "properties", new PropertiesPropertySourceLoader(), null);
 		ClassPathResource parentResource = new ClassPathResource("configdata/properties/application.properties");
 		StandardConfigDataResource parent = new StandardConfigDataResource(parentReference, parentResource);
 		given(this.context.getParent()).willReturn(parent);
@@ -261,6 +252,44 @@ class StandardConfigDataLocationResolverTests {
 		ConfigData loaded = new StandardConfigDataLoader().load(mock(ConfigDataLoaderContext.class), resolved);
 		PropertySource<?> propertySource = loaded.getPropertySources().get(0);
 		assertThat(propertySource.getProperty("withnoextension")).isEqualTo("test");
+	}
+
+	@Test
+	@WithResource(name = "application-props-no-extension", content = "withnoextension=test")
+	void resolveWhenLocationUsesOptionalExplicitExtensionSyntaxResolves() throws Exception {
+		ConfigDataLocation location = ConfigDataLocation
+			.of("classpath:/application-props-no-extension[extension=.properties]");
+		List<StandardConfigDataResource> locations = this.resolver.resolve(this.context, location);
+		assertThat(locations).hasSize(1);
+		StandardConfigDataResource resolved = locations.get(0);
+		assertThat(resolved.getResource().getFilename()).endsWith("application-props-no-extension");
+		ConfigData loaded = new StandardConfigDataLoader().load(mock(ConfigDataLoaderContext.class), resolved);
+		PropertySource<?> propertySource = loaded.getPropertySources().get(0);
+		assertThat(propertySource.getProperty("withnoextension")).isEqualTo("test");
+	}
+
+	@Test
+	@WithResource(name = "utf-8.properties", content = "smiley=😃")
+	void resolveWhenLocationUsesEncodingSyntaxResolves() throws IOException {
+		ConfigDataLocation location = ConfigDataLocation.of("classpath:utf-8.properties[encoding=utf-8]");
+		List<StandardConfigDataResource> locations = this.resolver.resolve(this.context, location);
+		assertThat(locations).hasSize(1);
+		StandardConfigDataResource resolved = locations.get(0);
+		assertThat(resolved.getReference().getEncoding()).isEqualTo(StandardCharsets.UTF_8);
+		ConfigData loaded = new StandardConfigDataLoader().load(mock(ConfigDataLoaderContext.class), resolved);
+		PropertySource<?> propertySource = loaded.getPropertySources().get(0);
+		assertThat(propertySource.getProperty("smiley")).isEqualTo("😃");
+	}
+
+	@Test
+	@WithResource(name = "config[a]/application.properties", content = "brackets=test")
+	void resolveWhenLocationContainsBracketsResolves() throws IOException {
+		ConfigDataLocation location = ConfigDataLocation.of("classpath:config[a]/application.properties");
+		List<StandardConfigDataResource> locations = this.resolver.resolve(this.context, location);
+		assertThat(locations).hasSize(1);
+		ConfigData loaded = new StandardConfigDataLoader().load(mock(ConfigDataLoaderContext.class), locations.get(0));
+		PropertySource<?> propertySource = loaded.getPropertySources().get(0);
+		assertThat(propertySource.getProperty("brackets")).isEqualTo("test");
 	}
 
 	@Test

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.image.paketo;
@@ -31,7 +20,9 @@ import java.util.jar.JarFile;
 import com.github.dockerjava.api.model.ContainerConfig;
 import org.assertj.core.api.Condition;
 import org.gradle.testkit.runner.BuildResult;
+import org.gradle.testkit.runner.BuildTask;
 import org.gradle.testkit.runner.TaskOutcome;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
@@ -62,16 +53,18 @@ import static org.assertj.core.api.Assertions.entry;
 @ExtendWith({ GradleBuildInjectionExtension.class, GradleBuildExtension.class })
 class PaketoBuilderTests {
 
+	@SuppressWarnings("NullAway.Init")
 	GradleBuild gradleBuild;
 
 	@BeforeEach
 	void configureGradleBuild() {
 		this.gradleBuild.scriptProperty("systemTestMavenRepository",
-				new File("build/system-test-maven-repository").getAbsoluteFile().toURI().toASCIIString());
+				new File("build/offline-maven-repository").getAbsoluteFile().toURI().toASCIIString());
 		this.gradleBuild.scriptPropertyFrom(new File("../../gradle.properties"), "nativeBuildToolsVersion");
 		this.gradleBuild.expectDeprecationMessages("BPL_SPRING_CLOUD_BINDINGS_ENABLED.*true.*Deprecated");
 		this.gradleBuild.expectDeprecationMessages("Command \"packages\" is deprecated, use `syft scan` instead");
 		this.gradleBuild.expectDeprecationMessages("BP_ENABLE_RUNTIME_CERT_BINDING.*true.*Deprecated");
+		this.gradleBuild.expectDeprecationMessages("Warning: BOM table is deprecated in this buildpack api version");
 		this.gradleBuild.gradleVersion(GradleVersions.maximumCompatible());
 	}
 
@@ -81,16 +74,18 @@ class PaketoBuilderTests {
 		String imageName = "paketo-integration/" + this.gradleBuild.getProjectDir().getName();
 		ImageReference imageReference = ImageReference.of(ImageName.of(imageName));
 		BuildResult result = buildImage(imageName);
-		assertThat(result.task(":bootBuildImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+		assertThat(result.task(":bootBuildImage")).extracting(BuildTask::getOutcome).isEqualTo(TaskOutcome.SUCCESS);
 		assertThat(result.getOutput()).contains("Running creator");
 		try (GenericContainer<?> container = new GenericContainer<>(imageName)) {
 			container.withExposedPorts(8080);
 			container.waitingFor(Wait.forHttp("/test")).start();
 			ContainerConfig config = container.getContainerInfo().getConfig();
 			assertLabelsMatchManifestAttributes(config);
+			assertThat(config.getLabels()).containsEntry("io.buildpacks.stack.id",
+					"io.buildpacks.stacks.resolute.tiny");
 			ImageAssertions.assertThat(config).buildMetadata((metadata) -> {
 				metadata.buildpacks()
-					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/bellsoft-liberica",
+					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/jvm-vendors",
 							"paketo-buildpacks/executable-jar", "paketo-buildpacks/dist-zip",
 							"paketo-buildpacks/spring-boot");
 				metadata.processOfType("web")
@@ -113,7 +108,7 @@ class PaketoBuilderTests {
 		String imageName = "paketo-integration/" + this.gradleBuild.getProjectDir().getName();
 		ImageReference imageReference = ImageReference.of(ImageName.of(imageName));
 		BuildResult result = buildImage(imageName);
-		assertThat(result.task(":bootBuildImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+		assertThat(result.task(":bootBuildImage")).extracting(BuildTask::getOutcome).isEqualTo(TaskOutcome.SUCCESS);
 		assertThat(result.getOutput()).contains("Running creator");
 		try (GenericContainer<?> container = new GenericContainer<>(imageName)) {
 			container.withCommand("--server.port=9090");
@@ -131,7 +126,7 @@ class PaketoBuilderTests {
 		String imageName = "paketo-integration/" + this.gradleBuild.getProjectDir().getName();
 		ImageReference imageReference = ImageReference.of(ImageName.of(imageName));
 		BuildResult result = buildImage(imageName);
-		assertThat(result.task(":bootBuildImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+		assertThat(result.task(":bootBuildImage")).extracting(BuildTask::getOutcome).isEqualTo(TaskOutcome.SUCCESS);
 		assertThat(result.getOutput()).contains("Running creator");
 		try (GenericContainer<?> container = new GenericContainer<>(imageName)) {
 			container.withExposedPorts(8080);
@@ -140,7 +135,7 @@ class PaketoBuilderTests {
 		}
 		this.gradleBuild.expectDeprecationMessages("BOM table is deprecated");
 		result = buildImage(imageName);
-		assertThat(result.task(":bootBuildImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+		assertThat(result.task(":bootBuildImage")).extracting(BuildTask::getOutcome).isEqualTo(TaskOutcome.SUCCESS);
 		try (GenericContainer<?> container = new GenericContainer<>(imageName)) {
 			container.withExposedPorts(8080);
 			container.waitingFor(Wait.forHttp("/test")).start();
@@ -158,7 +153,7 @@ class PaketoBuilderTests {
 		String imageName = "paketo-integration/" + projectName;
 		ImageReference imageReference = ImageReference.of(ImageName.of(imageName));
 		BuildResult result = buildImage(imageName, "assemble", "bootDistZip");
-		assertThat(result.task(":bootBuildImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+		assertThat(result.task(":bootBuildImage")).extracting(BuildTask::getOutcome).isEqualTo(TaskOutcome.SUCCESS);
 		assertThat(result.getOutput()).contains("Running creator");
 		try (GenericContainer<?> container = new GenericContainer<>(imageName)) {
 			container.withExposedPorts(8080);
@@ -166,7 +161,7 @@ class PaketoBuilderTests {
 			ContainerConfig config = container.getContainerInfo().getConfig();
 			ImageAssertions.assertThat(config).buildMetadata((metadata) -> {
 				metadata.buildpacks()
-					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/bellsoft-liberica",
+					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/jvm-vendors",
 							"paketo-buildpacks/dist-zip", "paketo-buildpacks/spring-boot");
 				String launcher = "/workspace/" + projectName + "-boot/bin/" + projectName;
 				metadata.processOfType("web").containsExactly(launcher);
@@ -195,7 +190,7 @@ class PaketoBuilderTests {
 		String imageName = "paketo-integration/" + projectName;
 		ImageReference imageReference = ImageReference.of(ImageName.of(imageName));
 		BuildResult result = buildImage(imageName, "assemble", "bootDistZip");
-		assertThat(result.task(":bootBuildImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+		assertThat(result.task(":bootBuildImage")).extracting(BuildTask::getOutcome).isEqualTo(TaskOutcome.SUCCESS);
 		assertThat(result.getOutput()).contains("Running creator");
 		try (GenericContainer<?> container = new GenericContainer<>(imageName)) {
 			container.withExposedPorts(8080);
@@ -203,7 +198,7 @@ class PaketoBuilderTests {
 			ContainerConfig config = container.getContainerInfo().getConfig();
 			ImageAssertions.assertThat(config).buildMetadata((metadata) -> {
 				metadata.buildpacks()
-					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/bellsoft-liberica",
+					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/jvm-vendors",
 							"paketo-buildpacks/dist-zip", "paketo-buildpacks/spring-boot");
 				String launcher = "/workspace/" + projectName + "/bin/" + projectName;
 				metadata.processOfType("web").containsExactly(launcher);
@@ -233,7 +228,7 @@ class PaketoBuilderTests {
 		String imageName = "paketo-integration/" + this.gradleBuild.getProjectDir().getName();
 		ImageReference imageReference = ImageReference.of(ImageName.of(imageName));
 		BuildResult result = buildImage(imageName);
-		assertThat(result.task(":bootBuildImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+		assertThat(result.task(":bootBuildImage")).extracting(BuildTask::getOutcome).isEqualTo(TaskOutcome.SUCCESS);
 		assertThat(result.getOutput()).contains("Running creator");
 		try (GenericContainer<?> container = new GenericContainer<>(imageName)) {
 			container.withExposedPorts(8080);
@@ -242,7 +237,7 @@ class PaketoBuilderTests {
 			assertLabelsMatchManifestAttributes(config);
 			ImageAssertions.assertThat(config).buildMetadata((metadata) -> {
 				metadata.buildpacks()
-					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/bellsoft-liberica",
+					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/jvm-vendors",
 							"paketo-buildpacks/executable-jar", "paketo-buildpacks/dist-zip",
 							"paketo-buildpacks/spring-boot");
 				metadata.processOfType("web")
@@ -266,7 +261,7 @@ class PaketoBuilderTests {
 		String imageName = "paketo-integration/" + this.gradleBuild.getProjectDir().getName();
 		ImageReference imageReference = ImageReference.of(ImageName.of(imageName));
 		BuildResult result = buildImageWithRetry(imageName);
-		assertThat(result.task(":bootBuildImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+		assertThat(result.task(":bootBuildImage")).extracting(BuildTask::getOutcome).isEqualTo(TaskOutcome.SUCCESS);
 		assertThat(result.getOutput()).contains("Running creator");
 		try (GenericContainer<?> container = new GenericContainer<>(imageName)) {
 			container.withExposedPorts(8080);
@@ -274,7 +269,7 @@ class PaketoBuilderTests {
 			ContainerConfig config = container.getContainerInfo().getConfig();
 			ImageAssertions.assertThat(config).buildMetadata((metadata) -> {
 				metadata.buildpacks()
-					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/bellsoft-liberica",
+					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/jvm-vendors",
 							"paketo-buildpacks/apache-tomcat", "paketo-buildpacks/dist-zip",
 							"paketo-buildpacks/spring-boot");
 				metadata.processOfType("web")
@@ -316,7 +311,7 @@ class PaketoBuilderTests {
 		String imageName = "paketo-integration/" + this.gradleBuild.getProjectDir().getName();
 		ImageReference imageReference = ImageReference.of(ImageName.of(imageName));
 		BuildResult result = buildImage(imageName);
-		assertThat(result.task(":bootBuildImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+		assertThat(result.task(":bootBuildImage")).extracting(BuildTask::getOutcome).isEqualTo(TaskOutcome.SUCCESS);
 		assertThat(result.getOutput()).contains("Running creator");
 		try (GenericContainer<?> container = new GenericContainer<>(imageName)) {
 			container.withExposedPorts(8080);
@@ -325,7 +320,7 @@ class PaketoBuilderTests {
 			assertLabelsMatchManifestAttributes(config);
 			ImageAssertions.assertThat(config).buildMetadata((metadata) -> {
 				metadata.buildpacks()
-					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/bellsoft-liberica",
+					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/jvm-vendors",
 							"paketo-buildpacks/executable-jar", "paketo-buildpacks/spring-boot",
 							"paketo-buildpacks/native-image");
 				metadata.processOfType("web")
@@ -346,7 +341,7 @@ class PaketoBuilderTests {
 		String imageName = "paketo-integration/" + this.gradleBuild.getProjectDir().getName();
 		ImageReference imageReference = ImageReference.of(ImageName.of(imageName));
 		BuildResult result = buildImage(imageName);
-		assertThat(result.task(":bootBuildImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+		assertThat(result.task(":bootBuildImage")).extracting(BuildTask::getOutcome).isEqualTo(TaskOutcome.SUCCESS);
 		assertThat(result.getOutput()).contains("Running creator");
 		try (GenericContainer<?> container = new GenericContainer<>(imageName)) {
 			container.withExposedPorts(8080);
@@ -355,7 +350,7 @@ class PaketoBuilderTests {
 			assertLabelsMatchManifestAttributes(config);
 			ImageAssertions.assertThat(config).buildMetadata((metadata) -> {
 				metadata.buildpacks()
-					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/bellsoft-liberica",
+					.contains("paketo-buildpacks/ca-certificates", "paketo-buildpacks/jvm-vendors",
 							"paketo-buildpacks/executable-jar", "paketo-buildpacks/dist-zip",
 							"paketo-buildpacks/spring-boot");
 				metadata.processOfType("web")
@@ -488,11 +483,13 @@ class PaketoBuilderTests {
 		DigestCapturingCondition digest = new DigestCapturingCondition();
 		ImageAssertions.assertThat(config).lifecycleMetadata((metadata) -> metadata.sbomLayerSha().has(digest));
 		ImageAssertions.assertThat(imageReference).layer(digest.getDigest(), (layer) -> {
-			layer.entries().contains("/layers/sbom/launch/paketo-buildpacks_bellsoft-liberica/jre/sbom.syft.json");
-			layer.jsonEntry("/layers/sbom/launch/paketo-buildpacks_bellsoft-liberica/jre/sbom.syft.json", (json) -> {
-				json.extractingJsonPathStringValue("$.Artifacts[0].Name").isEqualTo("BellSoft Liberica JRE");
-				json.extractingJsonPathStringValue("$.Artifacts[0].Version").startsWith(javaMajorVersion());
-			});
+			layer.entries()
+				.contains("/layers/sbom/launch/paketo-buildpacks_jvm-vendors/jre-bellsoft-liberica/sbom.syft.json");
+			layer.jsonEntry("/layers/sbom/launch/paketo-buildpacks_jvm-vendors/jre-bellsoft-liberica/sbom.syft.json",
+					(json) -> {
+						json.extractingJsonPathStringValue("$.Artifacts[0].Name").isEqualTo("BellSoft Liberica JRE");
+						json.extractingJsonPathStringValue("$.Artifacts[0].Version").startsWith(javaMajorVersion());
+					});
 		});
 	}
 
@@ -569,7 +566,7 @@ class PaketoBuilderTests {
 
 	private static class DigestCapturingCondition extends Condition<Object> {
 
-		private static String digest;
+		private static @Nullable String digest;
 
 		DigestCapturingCondition() {
 			super(predicate(), "a value starting with 'sha256:'");
@@ -583,6 +580,7 @@ class PaketoBuilderTests {
 		}
 
 		String getDigest() {
+			assertThat(digest).isNotNull();
 			return digest;
 		}
 
@@ -590,14 +588,15 @@ class PaketoBuilderTests {
 
 	private static class DigestsCapturingCondition extends Condition<Object> {
 
-		private static List<String> digests;
+		private static @Nullable List<String> digests;
 
 		DigestsCapturingCondition() {
 			super(predicate(), "a value starting with 'sha256:'");
 		}
 
 		private static Predicate<Object> predicate() {
-			digests = new ArrayList<>();
+			List<String> digests = new ArrayList<>();
+			DigestsCapturingCondition.digests = digests;
 			return (sha) -> {
 				digests.add(sha.toString());
 				return sha.toString().startsWith("sha256:");
@@ -605,6 +604,7 @@ class PaketoBuilderTests {
 		}
 
 		String getDigest(int index) {
+			assertThat(digests).isNotNull();
 			return digests.get(index);
 		}
 

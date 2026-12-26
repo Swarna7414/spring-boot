@@ -1,23 +1,11 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.support;
 
 import java.util.Collections;
-import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -28,7 +16,6 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
-import org.springframework.mock.env.MockPropertySource;
 import org.springframework.test.context.support.TestPropertySourceUtils;
 import org.springframework.web.context.support.StandardServletEnvironment;
 
@@ -175,36 +162,36 @@ class SpringApplicationJsonEnvironmentPostProcessorTests {
 	}
 
 	@Test
-	void nullValuesShouldBeAddedToPropertySource() {
+	void nullValueIsMappedToAnEmptyString() {
 		TestPropertySourceUtils.addInlinedPropertiesToEnvironment(this.environment,
 				"SPRING_APPLICATION_JSON={\"foo\":null}");
 		this.processor.postProcessEnvironment(this.environment, getApplication());
-		assertThat(this.environment.containsProperty("foo")).isTrue();
+		assertThat(this.environment.getProperty("foo")).isEmpty();
 	}
 
 	@Test
-	void emptyValuesForCollectionShouldNotBeIgnored() {
+	void nullValueInArrayIsMappedToAnEmptyString() {
+		TestPropertySourceUtils.addInlinedPropertiesToEnvironment(this.environment,
+				"SPRING_APPLICATION_JSON={\"foo\":[\"bar\", null]}");
+		this.processor.postProcessEnvironment(this.environment, getApplication());
+		assertThat(this.environment.getProperty("foo[0]")).isEqualTo("bar");
+		assertThat(this.environment.getProperty("foo[1]")).isEmpty();
+	}
+
+	@Test
+	void emptyArrayIsMappedToAnEmptyString() {
 		TestPropertySourceUtils.addInlinedPropertiesToEnvironment(this.environment,
 				"SPRING_APPLICATION_JSON={\"foo\":[]}");
-		MockPropertySource source = new MockPropertySource();
-		source.setProperty("foo", "bar");
-		this.environment.getPropertySources().addLast(source);
-		assertThat(this.environment.resolvePlaceholders("${foo}")).isEqualTo("bar");
-		this.environment.getPropertySources().addLast(source);
 		this.processor.postProcessEnvironment(this.environment, getApplication());
-		assertThat(this.environment.resolvePlaceholders("${foo}")).isEmpty();
+		assertThat(this.environment.getProperty("foo")).isEmpty();
 	}
 
 	@Test
-	@SuppressWarnings("unchecked")
-	void emptyMapValuesShouldNotBeIgnored() {
+	void emptyMapIsMappedToAnEmptyString() {
 		TestPropertySourceUtils.addInlinedPropertiesToEnvironment(this.environment,
 				"SPRING_APPLICATION_JSON={\"foo\":{}}");
-		MockPropertySource source = new MockPropertySource();
-		source.setProperty("foo.baz", "bar");
-		this.environment.getPropertySources().addLast(source);
 		this.processor.postProcessEnvironment(this.environment, getApplication());
-		assertThat(this.environment.getProperty("foo", Map.class)).isEmpty();
+		assertThat(this.environment.getProperty("foo")).isEmpty();
 	}
 
 	private SpringApplication getApplication() {

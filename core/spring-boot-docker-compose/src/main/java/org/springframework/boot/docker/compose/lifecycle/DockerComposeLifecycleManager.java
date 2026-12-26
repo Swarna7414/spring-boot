@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.docker.compose.lifecycle;
@@ -19,6 +8,7 @@ package org.springframework.boot.docker.compose.lifecycle;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import org.apache.commons.logging.Log;
@@ -128,7 +118,13 @@ class DockerComposeLifecycleManager {
 				logger.info(skip.getLogMessage());
 			}
 			else {
-				start.getCommand().applyTo(dockerCompose, start.getLogLevel(), start.getArguments());
+				try {
+					start.getCommand().applyTo(dockerCompose, start.getLogLevel(), start.getArguments());
+				}
+				catch (RuntimeException ex) {
+					logDockerComposeLogs(dockerCompose, start);
+					throw ex;
+				}
 				runningServices = dockerCompose.getRunningServices();
 				if (wait == Wait.ONLY_IF_STARTED) {
 					wait = Wait.ALWAYS;
@@ -145,6 +141,28 @@ class DockerComposeLifecycleManager {
 			this.serviceReadinessChecks.waitUntilReady(relevantServices);
 		}
 		publishEvent(new DockerComposeServicesReadyEvent(this.applicationContext, relevantServices));
+	}
+
+	private void logDockerComposeLogs(DockerCompose dockerCompose, Start start) {
+		String command = start.getCommand().name().toLowerCase(Locale.ROOT);
+		String logs = retrieveLogsIfPossible(dockerCompose);
+		if (logs == null) {
+			start.getLogLevel()
+				.log(logger, "docker compose %s failed and its logs were unavailable".formatted(command));
+		}
+		else {
+			start.getLogLevel()
+				.log(logger, "docker compose %s failed with the following logs:%n%n%s".formatted(command, logs));
+		}
+	}
+
+	private @Nullable String retrieveLogsIfPossible(DockerCompose dockerCompose) {
+		try {
+			return dockerCompose.logs();
+		}
+		catch (Exception ex) {
+			return null;
+		}
 	}
 
 	protected DockerComposeFile getComposeFile() {

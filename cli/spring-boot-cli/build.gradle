@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the License);
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 import org.springframework.boot.build.properties.BuildProperties
@@ -61,11 +50,8 @@ dependencies {
 	testImplementation(project(":test-support:spring-boot-test-support"))
 }
 
-architectureCheck {
-	nullMarked {
-		enabled  = true
-		ignoredPackages = ['org.springframework.boot.cli.json']
-	}
+nullability {
+	requireExplicitNullMarking = false
 }
 
 tasks.register("fullJar", Jar) {
@@ -80,9 +66,9 @@ tasks.register("fullJar", Jar) {
 	}
 	from {
 		zipTree(configurations.loader.singleFile).matching {
-			exclude "META-INF/LICENSE.txt"
-			exclude "META-INF/NOTICE.txt"
-			exclude "META-INF/spring-boot.properties"
+			exclude("META-INF/LICENSE")
+			exclude("META-INF/NOTICE")
+			exclude("META-INF/spring-boot.properties")
 		}
 	}
 	manifest {
@@ -109,6 +95,7 @@ def configureArchive(archive) {
 	archive.from(file("src/main/executablecontent")) {
 		filePermissions { unix(0755) }
 	}
+	archive.from(legalResources)
 }
 
 tasks.register("zip", Zip) {

@@ -1,38 +1,38 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.opentelemetry.autoconfigure.logging.otlp;
 
 import java.util.Locale;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+
 import io.opentelemetry.api.metrics.MeterProvider;
 import io.opentelemetry.exporter.otlp.http.logs.OtlpHttpLogRecordExporter;
 import io.opentelemetry.exporter.otlp.http.logs.OtlpHttpLogRecordExporterBuilder;
 import io.opentelemetry.exporter.otlp.logs.OtlpGrpcLogRecordExporter;
 import io.opentelemetry.exporter.otlp.logs.OtlpGrpcLogRecordExporterBuilder;
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.AnyNestedCondition;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.opentelemetry.autoconfigure.OtlpProperties;
 import org.springframework.boot.opentelemetry.autoconfigure.logging.ConditionalOnEnabledLoggingExport;
+import org.springframework.boot.ssl.SslBundle;
+import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.util.Assert;
+import org.springframework.util.StringUtils;
 
 /**
  * Configurations imported by {@link OtlpLoggingAutoConfiguration}.
@@ -47,30 +47,72 @@ final class OtlpLoggingConfigurations {
 
 		@Bean
 		@ConditionalOnMissingBean(OtlpLoggingConnectionDetails.class)
-		@ConditionalOnProperty("management.opentelemetry.logging.export.otlp.endpoint")
-		PropertiesOtlpLoggingConnectionDetails openTelemetryLoggingConnectionDetails(OtlpLoggingProperties properties) {
-			return new PropertiesOtlpLoggingConnectionDetails(properties);
+		@Conditional(OtlpEndpointCondition.class)
+		PropertiesOtlpLoggingConnectionDetails openTelemetryLoggingConnectionDetails(OtlpLoggingProperties properties,
+				OtlpProperties otlpProperties, ObjectProvider<SslBundles> sslBundles) {
+			return new PropertiesOtlpLoggingConnectionDetails(properties, otlpProperties, sslBundles.getIfAvailable());
 		}
 
 		/**
-		 * Adapts {@link OtlpLoggingProperties} to {@link OtlpLoggingConnectionDetails}.
+		 * Condition to check if either the logging-specific endpoint or the common OTLP
+		 * endpoint is set.
+		 */
+		static class OtlpEndpointCondition extends AnyNestedCondition {
+
+			OtlpEndpointCondition() {
+				super(ConfigurationPhase.REGISTER_BEAN);
+			}
+
+			@ConditionalOnProperty("management.opentelemetry.logging.export.otlp.endpoint")
+			static class LoggingEndpoint {
+
+			}
+
+			@ConditionalOnProperty("management.opentelemetry.otlp.endpoint")
+			static class CommonEndpoint {
+
+			}
+
+		}
+
+		/**
+		 * Adapts {@link OtlpLoggingProperties} and {@link OtlpProperties} to
+		 * {@link OtlpLoggingConnectionDetails}.
 		 */
 		static class PropertiesOtlpLoggingConnectionDetails implements OtlpLoggingConnectionDetails {
 
 			private final OtlpLoggingProperties properties;
 
-			PropertiesOtlpLoggingConnectionDetails(OtlpLoggingProperties properties) {
+			private final OtlpProperties otlpProperties;
+
+			private final @Nullable SslBundles sslBundles;
+
+			PropertiesOtlpLoggingConnectionDetails(OtlpLoggingProperties properties, OtlpProperties otlpProperties,
+					@Nullable SslBundles sslBundles) {
 				this.properties = properties;
+				this.otlpProperties = otlpProperties;
+				this.sslBundles = sslBundles;
 			}
 
 			@Override
 			public String getUrl(Transport transport) {
 				Assert.state(transport == this.properties.getTransport(),
-						"Requested transport %s doesn't match configured transport %s".formatted(transport,
+						() -> "Requested transport %s doesn't match configured transport %s".formatted(transport,
 								this.properties.getTransport()));
-				String endpoint = this.properties.getEndpoint();
+				String path = (transport == Transport.HTTP) ? "v1/logs" : null;
+				String endpoint = this.otlpProperties.resolveEndpoint(this.properties.getEndpoint(), path);
 				Assert.state(endpoint != null, "'endpoint' must not be null");
 				return endpoint;
+			}
+
+			@Override
+			public @Nullable SslBundle getSslBundle() {
+				String bundleName = this.properties.getSsl().getBundle();
+				if (StringUtils.hasLength(bundleName)) {
+					Assert.notNull(this.sslBundles, "SSL bundle name has been set but no SSL bundles found in context");
+					return this.sslBundles.getBundle(bundleName);
+				}
+				return null;
 			}
 
 		}
@@ -88,29 +130,73 @@ final class OtlpLoggingConfigurations {
 		@ConditionalOnProperty(name = "management.opentelemetry.logging.export.otlp.transport", havingValue = "http",
 				matchIfMissing = true)
 		OtlpHttpLogRecordExporter otlpHttpLogRecordExporter(OtlpLoggingProperties properties,
-				OtlpLoggingConnectionDetails connectionDetails, ObjectProvider<MeterProvider> meterProvider) {
+				OtlpProperties otlpProperties, OtlpLoggingConnectionDetails connectionDetails,
+				ObjectProvider<MeterProvider> meterProvider,
+				ObjectProvider<OtlpHttpLogRecordExporterBuilderCustomizer> customizers) {
 			OtlpHttpLogRecordExporterBuilder builder = OtlpHttpLogRecordExporter.builder()
 				.setEndpoint(connectionDetails.getUrl(Transport.HTTP))
 				.setTimeout(properties.getTimeout())
 				.setConnectTimeout(properties.getConnectTimeout())
-				.setCompression(properties.getCompression().name().toLowerCase(Locale.US));
-			properties.getHeaders().forEach(builder::addHeader);
+				.setCompression(resolveCompression(properties, otlpProperties).name().toLowerCase(Locale.US));
+			otlpProperties.mergeHeaders(properties.getHeaders()).forEach(builder::addHeader);
 			meterProvider.ifAvailable(builder::setMeterProvider);
+			configureSsl(connectionDetails, builder::setSslContext);
+			customizers.orderedStream().forEach((customizer) -> customizer.customize(builder));
 			return builder.build();
 		}
 
 		@Bean
 		@ConditionalOnProperty(name = "management.opentelemetry.logging.export.otlp.transport", havingValue = "grpc")
 		OtlpGrpcLogRecordExporter otlpGrpcLogRecordExporter(OtlpLoggingProperties properties,
-				OtlpLoggingConnectionDetails connectionDetails, ObjectProvider<MeterProvider> meterProvider) {
+				OtlpProperties otlpProperties, OtlpLoggingConnectionDetails connectionDetails,
+				ObjectProvider<MeterProvider> meterProvider,
+				ObjectProvider<OtlpGrpcLogRecordExporterBuilderCustomizer> customizers) {
 			OtlpGrpcLogRecordExporterBuilder builder = OtlpGrpcLogRecordExporter.builder()
 				.setEndpoint(connectionDetails.getUrl(Transport.GRPC))
 				.setTimeout(properties.getTimeout())
 				.setConnectTimeout(properties.getConnectTimeout())
-				.setCompression(properties.getCompression().name().toLowerCase(Locale.US));
-			properties.getHeaders().forEach(builder::addHeader);
+				.setCompression(resolveCompression(properties, otlpProperties).name().toLowerCase(Locale.US));
+			otlpProperties.mergeHeaders(properties.getHeaders()).forEach(builder::addHeader);
 			meterProvider.ifAvailable(builder::setMeterProvider);
+			configureSsl(connectionDetails, builder::setSslContext);
+			customizers.orderedStream().forEach((customizer) -> customizer.customize(builder));
 			return builder.build();
+		}
+
+		private OtlpLoggingProperties.Compression resolveCompression(OtlpLoggingProperties properties,
+				OtlpProperties otlpProperties) {
+			return otlpProperties.resolveCompression(properties.getCompression(),
+					OtlpLoggingProperties.Compression.NONE, (commonCompression) -> switch (commonCompression) {
+						case GZIP -> OtlpLoggingProperties.Compression.GZIP;
+						case NONE -> OtlpLoggingProperties.Compression.NONE;
+					});
+		}
+
+		private void configureSsl(OtlpLoggingConnectionDetails connectionDetails,
+				SslContextConfigurer sslContextConfigurer) {
+			SslBundle sslBundle = connectionDetails.getSslBundle();
+			if (sslBundle != null) {
+				Assert.state(!sslBundle.getOptions().isSpecified(),
+						"SSL options cannot be specified with OTLP logging");
+				SSLContext sslContext = sslBundle.createSslContext();
+				X509TrustManager trustManager = extractTrustManager(sslBundle);
+				sslContextConfigurer.configure(sslContext, trustManager);
+			}
+		}
+
+		private X509TrustManager extractTrustManager(SslBundle sslBundle) {
+			for (TrustManager trustManager : sslBundle.getManagers().getTrustManagers()) {
+				if (trustManager instanceof X509TrustManager x509TrustManager) {
+					return x509TrustManager;
+				}
+			}
+			throw new IllegalStateException("No X509TrustManager found in the SSL bundle trust managers");
+		}
+
+		private interface SslContextConfigurer {
+
+			void configure(SSLContext sslContext, X509TrustManager trustManager);
+
 		}
 
 	}

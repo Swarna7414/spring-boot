@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.context.properties.bind.validation;
@@ -238,6 +227,15 @@ class ValidationBindHandlerTests {
 		this.binder.bind(ConfigurationPropertyName.of("test"), Bindable.of(ExampleWithMap.class), this.handler);
 	}
 
+	@Test
+	void bindShouldValidateMapWithWildcardValue() {
+		this.sources.add(new MockConfigurationPropertySource("test.params.toto", "titi"));
+		ExampleWithWildcardMap result = this.binder
+			.bind(ConfigurationPropertyName.of("test"), Bindable.of(ExampleWithWildcardMap.class), this.handler)
+			.get();
+		assertThat(result.getParams().get("toto")).isEqualTo("titi");
+	}
+
 	private Validator getMapValidator() {
 		return new Validator() {
 
@@ -421,6 +419,21 @@ class ValidationBindHandlerTests {
 
 		Map<String, ExampleMapValue> getItems() {
 			return this.items;
+		}
+
+	}
+
+	@Validated
+	static class ExampleWithWildcardMap {
+
+		private Map<String, ?> params = new LinkedHashMap<>();
+
+		Map<String, ?> getParams() {
+			return this.params;
+		}
+
+		void setParams(Map<String, ?> params) {
+			this.params = params;
 		}
 
 	}

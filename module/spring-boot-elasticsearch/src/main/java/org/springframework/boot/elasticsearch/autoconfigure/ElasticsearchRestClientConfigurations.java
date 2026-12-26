@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.elasticsearch.autoconfigure;
@@ -21,6 +10,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
 
+import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.SSLContext;
 
 import co.elastic.clients.transport.rest5_client.low_level.Rest5Client;
@@ -31,10 +21,12 @@ import org.apache.hc.client5.http.auth.AuthScope;
 import org.apache.hc.client5.http.auth.Credentials;
 import org.apache.hc.client5.http.auth.UsernamePasswordCredentials;
 import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.async.HttpAsyncClientBuilder;
 import org.apache.hc.client5.http.impl.auth.BasicCredentialsProvider;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
+import org.apache.hc.client5.http.ssl.HttpsSupport;
 import org.apache.hc.client5.http.ssl.NoopHostnameVerifier;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpHost;
@@ -45,7 +37,6 @@ import org.apache.hc.core5.util.Timeout;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
@@ -71,6 +62,7 @@ import org.springframework.util.StringUtils;
  * @author Andy Wilkinson
  * @author Phillip Webb
  * @author Laura Trotta
+ * @author WooSeung Kim
  */
 class ElasticsearchRestClientConfigurations {
 
@@ -137,7 +129,6 @@ class ElasticsearchRestClientConfigurations {
 	}
 
 	@Configuration(proxyBeanMethods = false)
-	@ConditionalOnClass(Sniffer.class)
 	@ConditionalOnSingleCandidate(Rest5Client.class)
 	@ConditionalOnProperty(name = "spring.elasticsearch.restclient.sniffer.enabled")
 	static class RestClientSnifferConfiguration {
@@ -183,6 +174,12 @@ class ElasticsearchRestClientConfigurations {
 		}
 
 		@Override
+		public void customize(RequestConfig.Builder requestConfigBuilder) {
+			PropertyMapper map = PropertyMapper.get();
+			map.from(this.properties::getResponseTimeout).as(Timeout::of).to(requestConfigBuilder::setResponseTimeout);
+		}
+
+		@Override
 		public void customize(ConnectionConfig.Builder connectionConfigBuilder) {
 			PropertyMapper map = PropertyMapper.get();
 			map.from(this.properties::getConnectionTimeout)
@@ -197,9 +194,11 @@ class ElasticsearchRestClientConfigurations {
 			if (sslBundle != null) {
 				SSLContext sslContext = sslBundle.createSslContext();
 				SslOptions sslOptions = sslBundle.getOptions();
+				HostnameVerifier hostnameVerifier = this.properties.getRestclient().getSsl().isVerifyHostname()
+						? HttpsSupport.getDefaultHostnameVerifier() : NoopHostnameVerifier.INSTANCE;
 				DefaultClientTlsStrategy tlsStrategy = new DefaultClientTlsStrategy(sslContext,
 						sslOptions.getEnabledProtocols(), sslOptions.getCiphers(), SSLBufferMode.STATIC,
-						NoopHostnameVerifier.INSTANCE);
+						hostnameVerifier);
 				connectionManagerBuilder.setTlsStrategy(tlsStrategy);
 			}
 		}
@@ -317,9 +316,8 @@ class ElasticsearchRestClientConfigurations {
 			if (separatorIndex == -1) {
 				return new Node(uri.getHost(), uri.getPort(), protocol, userInfo, null);
 			}
-			String[] components = userInfo.split(":");
-			return new Node(uri.getHost(), uri.getPort(), protocol, components[0],
-					(components.length > 1) ? components[1] : "");
+			return new Node(uri.getHost(), uri.getPort(), protocol, userInfo.substring(0, separatorIndex),
+					userInfo.substring(separatorIndex + 1));
 		}
 
 	}

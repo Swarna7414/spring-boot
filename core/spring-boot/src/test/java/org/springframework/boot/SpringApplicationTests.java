@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot;
@@ -49,6 +38,7 @@ import org.springframework.aot.AotDetector;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.BeanCurrentlyInCreationException;
 import org.springframework.beans.factory.BeanDefinitionStoreException;
+import org.springframework.beans.factory.BeanRegistrar;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.UnsatisfiedDependencyException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,7 +67,6 @@ import org.springframework.boot.context.event.ApplicationStartingEvent;
 import org.springframework.boot.context.event.SpringApplicationEvent;
 import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.boot.env.DefaultPropertiesPropertySource;
-import org.springframework.boot.system.JavaVersion;
 import org.springframework.boot.testsupport.classpath.ForkedClassPath;
 import org.springframework.boot.testsupport.classpath.resources.WithResource;
 import org.springframework.boot.testsupport.system.CapturedOutput;
@@ -101,6 +90,7 @@ import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.context.event.SimpleApplicationEventMulticaster;
 import org.springframework.context.event.SmartApplicationListener;
 import org.springframework.context.support.AbstractApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -662,6 +652,58 @@ class SpringApplicationTests {
 	}
 
 	@Test
+	void runnersAreCalledOnceWhenContextIsRefreshed() {
+		SpringApplication application = new SpringApplication(ExampleConfig.class);
+		application.setWebApplicationType(WebApplicationType.NONE);
+		AtomicInteger runnerCalls = registerCountingRunner(application);
+		this.context = application.run();
+		assertThat(this.context.isActive()).isTrue();
+		assertThat(runnerCalls).hasValue(1);
+	}
+
+	@Test
+	void runnersAreNotCalledWhenContextIsClosedImmediatelyAfterRefresh() {
+		SpringApplication application = new SpringApplication(ExampleConfig.class) {
+
+			@Override
+			protected void afterRefresh(ConfigurableApplicationContext context, ApplicationArguments args) {
+				context.close();
+			}
+
+		};
+		application.setWebApplicationType(WebApplicationType.NONE);
+		ApplicationListener<SpringApplicationEvent> listener = mock();
+		application.addListeners(listener);
+		AtomicInteger runnerCalls = registerCountingRunner(application);
+		this.context = application.run();
+		assertThat(this.context.isActive()).isFalse();
+		assertThat(runnerCalls).hasValue(0);
+		then(listener).should(never()).onApplicationEvent(isA(ApplicationStartedEvent.class));
+		then(listener).should(never()).onApplicationEvent(isA(ApplicationReadyEvent.class));
+	}
+
+	@Test
+	void runnersAreNotCalledWhenContextIsClosedWhileHandlingApplicationStartedEvent() {
+		SpringApplication application = new SpringApplication(ExampleConfig.class);
+		application.addListeners((ApplicationStartedEvent event) -> event.getApplicationContext().close());
+		application.setWebApplicationType(WebApplicationType.NONE);
+		ApplicationListener<SpringApplicationEvent> listener = mock();
+		application.addListeners(listener);
+		AtomicInteger runnerCalls = registerCountingRunner(application);
+		this.context = application.run();
+		assertThat(this.context.isActive()).isFalse();
+		assertThat(runnerCalls).hasValue(0);
+		then(listener).should(never()).onApplicationEvent(isA(ApplicationReadyEvent.class));
+	}
+
+	private AtomicInteger registerCountingRunner(SpringApplication application) {
+		AtomicInteger calls = new AtomicInteger();
+		ApplicationRunner runner = (args) -> calls.incrementAndGet();
+		application.addInitializers((context) -> context.getBeanFactory().registerSingleton("runner", runner));
+		return calls;
+	}
+
+	@Test
 	void applicationRunnerFailureCausesApplicationFailedEventToBePublished() throws Exception {
 		SpringApplication application = new SpringApplication(ExampleConfig.class);
 		application.setWebApplicationType(WebApplicationType.NONE);
@@ -756,11 +798,29 @@ class SpringApplicationTests {
 			application.setWebApplicationType(WebApplicationType.NONE);
 			assertThatExceptionOfType(NativeImageRequirementsException.class).isThrownBy(application::run)
 				.withMessage("Native Image requirements not met. "
-						+ "Native Image must support at least Java 25 but Java %s was detected"
-							.formatted(JavaVersion.getJavaVersion()));
+						+ "Native Image must support at least Java 25 but Java %d was detected"
+							.formatted(Runtime.version().feature()));
 		}
 		finally {
 			System.clearProperty("org.graalvm.nativeimage.imagecode");
+		}
+	}
+
+	@Test
+	@ForkedClassPath
+	@EnabledForJreRange(max = JRE.JAVA_24)
+	void missingAotInitializerTakesPrecedenceOverNativeImageRequirementsCheck() {
+		System.setProperty("spring.aot.enabled", "true");
+		System.setProperty("org.graalvm.nativeimage.imagecode", "true");
+		try {
+			SpringApplication application = new SpringApplication();
+			application.setWebApplicationType(WebApplicationType.NONE);
+			assertThatExceptionOfType(AotInitializerNotFoundException.class).isThrownBy(application::run)
+				.withMessageStartingWith("Startup with AOT mode enabled failed");
+		}
+		finally {
+			System.clearProperty("org.graalvm.nativeimage.imagecode");
+			System.clearProperty("spring.aot.enabled");
 		}
 	}
 
@@ -1123,6 +1183,21 @@ class SpringApplicationTests {
 	}
 
 	@Test
+	void beanDefinitionOverridingIsAppliedToInitializer() { // gh-50264
+		assertThatExceptionOfType(BeanDefinitionOverrideException.class).isThrownBy(() -> {
+			BeanRegistrar registrar = (registry, env) -> {
+				registry.registerBean("someBean", String.class);
+				registry.registerBean("someBean", String.class);
+			};
+			ApplicationContextInitializer<GenericApplicationContext> initializer = (context) -> context
+				.register(registrar);
+			SpringApplication application = new SpringApplication(Example.class);
+			application.setInitializers(List.of(initializer));
+			application.run();
+		});
+	}
+
+	@Test
 	void beanDefinitionOverridingCanBeEnabled() {
 		assertThat(new SpringApplication(ExampleConfig.class, OverrideConfig.class)
 			.run("--spring.main.allow-bean-definition-overriding=true", "--spring.main.web-application-type=none")
@@ -1471,6 +1546,24 @@ class SpringApplicationTests {
 			.untilAsserted(
 					() -> assertThat(getCurrentThreads()).filteredOn((thread) -> thread.getName().equals("keep-alive"))
 						.isEmpty());
+	}
+
+	@Test
+	void shouldNotStopKeepAliveThreadIfChildContextIsClosed() throws InterruptedException {
+		SpringApplication application = new SpringApplication(ExampleConfig.class);
+		application.setWebApplicationType(WebApplicationType.NONE);
+		application.setKeepAlive(true);
+		this.context = application.run();
+		Thread keepAlive = getCurrentThreads().stream()
+			.filter((thread) -> thread.getName().equals("keep-alive"))
+			.findFirst()
+			.orElseThrow();
+		AnnotationConfigApplicationContext child = new AnnotationConfigApplicationContext();
+		child.setParent(this.context);
+		child.refresh();
+		child.close();
+		keepAlive.join(250);
+		assertThat(keepAlive.isAlive()).isTrue();
 	}
 
 	private <S extends AvailabilityState> ArgumentMatcher<ApplicationEvent> isAvailabilityChangeEventWithState(

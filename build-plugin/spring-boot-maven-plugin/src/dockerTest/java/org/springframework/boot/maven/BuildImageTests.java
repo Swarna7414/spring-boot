@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.maven;
@@ -270,9 +259,9 @@ class BuildImageTests extends AbstractArchiveIntegrationTests {
 			.goals("package")
 			.systemProperty("spring-boot.build-image.pullPolicy", "IF_NOT_PRESENT")
 			.systemProperty("spring-boot.build-image.imageName", "example.com/test/cmd-property-name:v1")
-			.systemProperty("spring-boot.build-image.builder", "ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.2")
+			.systemProperty("spring-boot.build-image.builder", "ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.4")
 			.systemProperty("spring-boot.build-image.trustBuilder", "true")
-			.systemProperty("spring-boot.build-image.runImage", "paketobuildpacks/run-noble-tiny")
+			.systemProperty("spring-boot.build-image.runImage", "paketobuildpacks/ubuntu-resolute-run-tiny")
 			.systemProperty("spring-boot.build-image.createdDate", "2020-07-01T12:34:56Z")
 			.systemProperty("spring-boot.build-image.applicationDirectory", "/application")
 			.execute((project) -> {
@@ -540,9 +529,9 @@ class BuildImageTests extends AbstractArchiveIntegrationTests {
 	@EnabledOnOs(value = { OS.LINUX, OS.MAC }, architectures = "aarch64",
 			disabledReason = "Lifecycle will only run on ARM architecture")
 	void whenBuildImageIsInvokedOnLinuxArmWithImagePlatformLinuxArm(MavenBuild mavenBuild) throws IOException {
-		String builderImage = "ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.2";
-		String runImage = "docker.io/paketobuildpacks/run-noble-tiny:latest";
-		String buildpackImage = "ghcr.io/spring-io/spring-boot-test-info:0.0.2";
+		String builderImage = "ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.4";
+		String runImage = "docker.io/paketobuildpacks/ubuntu-resolute-run-tiny:latest";
+		String buildpackImage = "ghcr.io/spring-io/spring-boot-test-info:0.0.4";
 		removeImages(builderImage, runImage, buildpackImage);
 		mavenBuild.project("dockerTest", "build-image-platform-linux-arm").goals("package").execute((project) -> {
 			File jar = new File(project, "target/build-image-platform-linux-arm-0.0.1.BUILD-SNAPSHOT.jar");
@@ -564,9 +553,9 @@ class BuildImageTests extends AbstractArchiveIntegrationTests {
 	@EnabledOnOs(value = { OS.LINUX, OS.MAC }, architectures = "amd64",
 			disabledReason = "The expected failure condition will not fail on ARM architectures")
 	void failsWhenBuildImageIsInvokedOnLinuxAmdWithImagePlatformLinuxArm(MavenBuild mavenBuild) throws IOException {
-		String builderImage = "ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.2";
-		String runImage = "docker.io/paketobuildpacks/run-noble-tiny:latest";
-		String buildpackImage = "ghcr.io/spring-io/spring-boot-test-info:0.0.2";
+		String builderImage = "ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.4";
+		String runImage = "docker.io/paketobuildpacks/ubuntu-resolute-run-tiny:latest";
+		String buildpackImage = "ghcr.io/spring-io/spring-boot-test-info:0.0.4";
 		removeImages(buildpackImage, runImage, buildpackImage);
 		mavenBuild.project("dockerTest", "build-image-platform-linux-arm")
 			.goals("package")

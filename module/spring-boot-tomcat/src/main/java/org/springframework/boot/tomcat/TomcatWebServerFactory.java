@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.tomcat;
@@ -29,11 +18,14 @@ import java.util.Set;
 import org.apache.catalina.Context;
 import org.apache.catalina.Engine;
 import org.apache.catalina.Executor;
+import org.apache.catalina.Lifecycle;
+import org.apache.catalina.LifecycleEvent;
 import org.apache.catalina.LifecycleListener;
 import org.apache.catalina.Valve;
 import org.apache.catalina.connector.Connector;
 import org.apache.catalina.core.AprLifecycleListener;
 import org.apache.catalina.startup.Tomcat;
+import org.apache.catalina.valves.RemoteIpValve;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.apache.coyote.AbstractProtocol;
@@ -42,9 +34,14 @@ import org.apache.coyote.http2.Http2Protocol;
 import org.apache.tomcat.util.modeler.Registry;
 import org.jspecify.annotations.Nullable;
 
+import org.springframework.boot.context.properties.PropertyMapper;
+import org.springframework.boot.context.properties.PropertyMapper.Source;
 import org.springframework.boot.ssl.SslBundles;
+import org.springframework.boot.tomcat.RemoteIp.Header;
+import org.springframework.boot.tomcat.RemoteIp.Proxies;
 import org.springframework.boot.util.LambdaSafe;
 import org.springframework.boot.web.server.AbstractConfigurableWebServerFactory;
+import org.springframework.boot.web.server.ForwardedRequestHeaders;
 import org.springframework.boot.web.server.Ssl;
 import org.springframework.core.NativeDetector;
 import org.springframework.util.Assert;
@@ -72,6 +69,8 @@ public class TomcatWebServerFactory extends AbstractConfigurableWebServerFactory
 
 	private int backgroundProcessorDelay;
 
+	private @Nullable RemoteIp remoteIp;
+
 	private List<Valve> engineValves = new ArrayList<>();
 
 	private List<Valve> contextValves = new ArrayList<>();
@@ -83,6 +82,8 @@ public class TomcatWebServerFactory extends AbstractConfigurableWebServerFactory
 	private Set<TomcatConnectorCustomizer> connectorCustomizers = new LinkedHashSet<>();
 
 	private Set<TomcatProtocolHandlerCustomizer<?>> protocolHandlerCustomizers = new LinkedHashSet<>();
+
+	private Set<TomcatServerCustomizer> serverCustomizers = new LinkedHashSet<>();
 
 	private List<Connector> additionalConnectors = new ArrayList<>();
 
@@ -159,6 +160,15 @@ public class TomcatWebServerFactory extends AbstractConfigurableWebServerFactory
 	@Override
 	public void setBackgroundProcessorDelay(int delay) {
 		this.backgroundProcessorDelay = delay;
+	}
+
+	public @Nullable RemoteIp getRemoteIp() {
+		return this.remoteIp;
+	}
+
+	@Override
+	public void setRemoteIp(@Nullable RemoteIp remoteIp) {
+		this.remoteIp = remoteIp;
 	}
 
 	public String getProtocol() {
@@ -309,6 +319,34 @@ public class TomcatWebServerFactory extends AbstractConfigurableWebServerFactory
 	}
 
 	/**
+	 * Returns a mutable collection of the {@link TomcatServerCustomizer}s that will be
+	 * applied to the Tomcat {@link org.apache.catalina.Server}.
+	 * @return the customizers that will be applied
+	 * @since 4.2.0
+	 */
+	public Set<TomcatServerCustomizer> getServerCustomizers() {
+		return this.serverCustomizers;
+	}
+
+	/**
+	 * Set {@link TomcatServerCustomizer}s that will be applied to the Tomcat
+	 * {@link org.apache.catalina.Server}. Calling this method will replace any existing
+	 * customizers.
+	 * @param serverCustomizers the customizers to set
+	 * @since 4.2.0
+	 */
+	public void setServerCustomizers(Collection<? extends TomcatServerCustomizer> serverCustomizers) {
+		Assert.notNull(serverCustomizers, "'serverCustomizers' must not be null");
+		this.serverCustomizers = new LinkedHashSet<>(serverCustomizers);
+	}
+
+	@Override
+	public void addServerCustomizers(TomcatServerCustomizer... serverCustomizers) {
+		Assert.notNull(serverCustomizers, "'serverCustomizers' must not be null");
+		this.serverCustomizers.addAll(Arrays.asList(serverCustomizers));
+	}
+
+	/**
 	 * Returns a mutable collection of the {@link Connector}s that will be added to the
 	 * Tomcat server.
 	 * @return the additional connectors
@@ -367,27 +405,49 @@ public class TomcatWebServerFactory extends AbstractConfigurableWebServerFactory
 		this.useApr = useApr;
 	}
 
+	/**
+	 * Creates the {@link Tomcat} web server.
+	 * @return the web server.
+	 * @deprecated since 4.1.0 for removal in 4.3.0 in favor of
+	 * {@link #createTomcat(TempDirs)}
+	 */
+	@Deprecated(forRemoval = true, since = "4.1.0")
 	protected Tomcat createTomcat() {
+		return createTomcat(new TempDirs(getPort()));
+	}
+
+	/**
+	 * Creates the {@link Tomcat} web server.
+	 * @param tempDirs to manage temporary directories
+	 * @return the web server
+	 * @since 4.1.0
+	 */
+	protected Tomcat createTomcat(TempDirs tempDirs) {
 		if (this.isDisableMBeanRegistry()) {
 			Registry.disableRegistry();
 		}
 		Tomcat tomcat = new Tomcat();
-		File baseDir = (getBaseDirectory() != null) ? getBaseDirectory() : createTempDir("tomcat");
+		File baseDir = (getBaseDirectory() != null) ? getBaseDirectory() : tempDirs.createTempDir("tomcat").toFile();
 		tomcat.setBaseDir(baseDir.getAbsolutePath());
 		for (LifecycleListener listener : getDefaultServerLifecycleListeners()) {
 			tomcat.getServer().addLifecycleListener(listener);
 		}
+		tomcat.getServer().addLifecycleListener(new CleanTempDirsListener(tempDirs));
 		Connector connector = new Connector(getProtocol());
 		connector.setThrowOnFailure(true);
 		tomcat.getService().addConnector(connector);
 		customizeConnector(connector);
 		tomcat.setConnector(connector);
 		registerConnectorExecutor(tomcat, connector);
+		addRemoteIpValveIfNecessary(tomcat.getEngine());
 		tomcat.getHost().setAutoDeploy(false);
 		configureEngine(tomcat.getEngine());
 		for (Connector additionalConnector : this.getAdditionalConnectors()) {
 			tomcat.getService().addConnector(additionalConnector);
 			registerConnectorExecutor(tomcat, additionalConnector);
+		}
+		for (TomcatServerCustomizer customizer : getServerCustomizers()) {
+			customizer.customize(tomcat.getServer());
 		}
 		return tomcat;
 	}
@@ -456,11 +516,54 @@ public class TomcatWebServerFactory extends AbstractConfigurableWebServerFactory
 		}
 	}
 
+	private void addRemoteIpValveIfNecessary(Engine engine) {
+		RemoteIp remoteIp = getRemoteIp();
+		ForwardedRequestHeaders forwardedHeaders = getForwardedRequestHeaders();
+		Assert.state(
+				forwardedHeaders == null || forwardedHeaders.equals(ForwardedRequestHeaders.X_FORWARDED_WITHOUT_PREFIX),
+				"Tomcat does not support RFC 7239 or 'prefix' forwarded header");
+		if (forwardedHeaders != null || (remoteIp != null && remoteIp.usage() == RemoteIp.Usage.ALWAYS)) {
+			RemoteIpValve valve = new RemoteIpValve();
+			if (forwardedHeaders != null) {
+				valve.setHostHeader("X-Forwarded-Host");
+				valve.setPortHeader("X-Forwarded-Port");
+			}
+			PropertyMapper map = PropertyMapper.get();
+			Source<Header> mapFromHeader = map.from(remoteIp).as(RemoteIp::header);
+			mapFromHeader.as(Header::host).to(valve::setHostHeader);
+			mapFromHeader.as(Header::port).to(valve::setPortHeader);
+			mapFromHeader.as(Header::remoteIp).to(valve::setRemoteIpHeader);
+			mapFromHeader.as(Header::protocol).to(valve::setProtocolHeader);
+			mapFromHeader.as(Header::protocolHttpsValue).to(valve::setProtocolHeaderHttpsValue);
+			Source<Proxies> mapFromProxies = map.from(remoteIp).as(RemoteIp::proxies);
+			mapFromProxies.as(Proxies::internal).to(valve::setInternalProxies);
+			mapFromProxies.as(Proxies::trusted).to(valve::setTrustedProxies);
+			engine.getPipeline().addValve(valve);
+		}
+	}
+
 	private void configureEngine(Engine engine) {
 		engine.setBackgroundProcessorDelay(getBackgroundProcessorDelay());
 		for (Valve valve : getEngineValves()) {
 			engine.getPipeline().addValve(valve);
 		}
+	}
+
+	private static class CleanTempDirsListener implements LifecycleListener {
+
+		private final TempDirs tempDirs;
+
+		CleanTempDirsListener(TempDirs tempDirs) {
+			this.tempDirs = tempDirs;
+		}
+
+		@Override
+		public void lifecycleEvent(LifecycleEvent event) {
+			if (event.getType().equals(Lifecycle.AFTER_DESTROY_EVENT)) {
+				this.tempDirs.cleanup();
+			}
+		}
+
 	}
 
 }

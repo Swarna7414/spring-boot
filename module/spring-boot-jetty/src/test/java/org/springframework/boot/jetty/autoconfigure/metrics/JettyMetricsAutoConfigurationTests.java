@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jetty.autoconfigure.metrics;
@@ -19,7 +8,6 @@ package org.springframework.boot.jetty.autoconfigure.metrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.SpringApplication;
@@ -63,7 +51,7 @@ class JettyMetricsAutoConfigurationTests {
 				context.publishEvent(createApplicationStartedEvent(context.getSourceApplicationContext()));
 				assertThat(context).hasSingleBean(JettyServerThreadPoolMetricsBinder.class);
 				SimpleMeterRegistry registry = context.getBean(SimpleMeterRegistry.class);
-				Assertions.assertThat(registry.find("jetty.threads.config.min").meter()).isNotNull();
+				assertThat(registry.find("jetty.threads.config.min").meter()).isNotNull();
 			});
 	}
 
@@ -76,7 +64,7 @@ class JettyMetricsAutoConfigurationTests {
 			.run((context) -> {
 				context.publishEvent(createApplicationStartedEvent(context.getSourceApplicationContext()));
 				SimpleMeterRegistry registry = context.getBean(SimpleMeterRegistry.class);
-				Assertions.assertThat(registry.find("jetty.threads.config.min").meter()).isNotNull();
+				assertThat(registry.find("jetty.threads.config.min").meter()).isNotNull();
 			});
 	}
 
@@ -98,7 +86,7 @@ class JettyMetricsAutoConfigurationTests {
 				context.publishEvent(createApplicationStartedEvent(context.getSourceApplicationContext()));
 				assertThat(context).hasSingleBean(JettyConnectionMetricsBinder.class);
 				SimpleMeterRegistry registry = context.getBean(SimpleMeterRegistry.class);
-				Assertions.assertThat(registry.find("jetty.connections.messages.in").meter()).isNotNull();
+				assertThat(registry.find("jetty.connections.messages.in").meter()).isNotNull();
 			});
 	}
 
@@ -111,7 +99,7 @@ class JettyMetricsAutoConfigurationTests {
 			.run((context) -> {
 				context.publishEvent(createApplicationStartedEvent(context.getSourceApplicationContext()));
 				SimpleMeterRegistry registry = context.getBean(SimpleMeterRegistry.class);
-				Assertions.assertThat(registry.find("jetty.connections.messages.in").meter()).isNotNull();
+				assertThat(registry.find("jetty.connections.messages.in").meter()).isNotNull();
 			});
 	}
 
@@ -127,11 +115,9 @@ class JettyMetricsAutoConfigurationTests {
 				assertThat(context).hasSingleBean(JettyConnectionMetricsBinder.class)
 					.hasBean("customJettyConnectionMetricsBinder");
 				SimpleMeterRegistry registry = context.getBean(SimpleMeterRegistry.class);
-				Assertions
-					.assertThat(registry.find("jetty.connections.messages.in")
-						.tag("custom-tag-name", "custom-tag-value")
-						.meter())
-					.isNotNull();
+				assertThat(registry.find("jetty.connections.messages.in")
+					.tag("custom-tag-name", "custom-tag-value")
+					.meter()).isNotNull();
 			});
 	}
 
@@ -148,7 +134,7 @@ class JettyMetricsAutoConfigurationTests {
 				context.publishEvent(createApplicationStartedEvent(context.getSourceApplicationContext()));
 				assertThat(context).hasSingleBean(JettySslHandshakeMetricsBinder.class);
 				SimpleMeterRegistry registry = context.getBean(SimpleMeterRegistry.class);
-				Assertions.assertThat(registry.find("jetty.ssl.handshakes").meter()).isNotNull();
+				assertThat(registry.find("jetty.ssl.handshakes").meter()).isNotNull();
 			});
 	}
 
@@ -164,7 +150,7 @@ class JettyMetricsAutoConfigurationTests {
 			.run((context) -> {
 				context.publishEvent(createApplicationStartedEvent(context.getSourceApplicationContext()));
 				SimpleMeterRegistry registry = context.getBean(SimpleMeterRegistry.class);
-				Assertions.assertThat(registry.find("jetty.ssl.handshakes").meter()).isNotNull();
+				assertThat(registry.find("jetty.ssl.handshakes").meter()).isNotNull();
 			});
 	}
 
@@ -183,9 +169,7 @@ class JettyMetricsAutoConfigurationTests {
 				assertThat(context).hasSingleBean(JettySslHandshakeMetricsBinder.class)
 					.hasBean("customJettySslHandshakeMetricsBinder");
 				SimpleMeterRegistry registry = context.getBean(SimpleMeterRegistry.class);
-				Assertions
-					.assertThat(
-							registry.find("jetty.ssl.handshakes").tag("custom-tag-name", "custom-tag-value").meter())
+				assertThat(registry.find("jetty.ssl.handshakes").tag("custom-tag-name", "custom-tag-value").meter())
 					.isNotNull();
 			});
 

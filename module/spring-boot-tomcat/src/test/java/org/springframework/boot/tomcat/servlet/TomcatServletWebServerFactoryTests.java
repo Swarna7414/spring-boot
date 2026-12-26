@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.tomcat.servlet;
@@ -49,6 +38,7 @@ import org.apache.catalina.Context;
 import org.apache.catalina.LifecycleEvent;
 import org.apache.catalina.LifecycleListener;
 import org.apache.catalina.LifecycleState;
+import org.apache.catalina.Server;
 import org.apache.catalina.Service;
 import org.apache.catalina.Valve;
 import org.apache.catalina.connector.Connector;
@@ -65,18 +55,20 @@ import org.apache.hc.client5.http.HttpHostConnectException;
 import org.apache.hc.client5.http.classic.HttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
-import org.apache.hc.client5.http.ssl.TlsSocketStrategy;
+import org.apache.hc.client5.http.ssl.HostnameVerificationPolicy;
 import org.apache.hc.core5.http.HttpResponse;
 import org.apache.hc.core5.http.NoHttpResponseException;
 import org.apache.hc.core5.ssl.SSLContextBuilder;
 import org.apache.jasper.servlet.JspServlet;
 import org.apache.tomcat.JarScanFilter;
 import org.apache.tomcat.JarScanType;
+import org.apache.tomcat.util.net.SSLHostConfig;
 import org.apache.tomcat.util.scan.StandardJarScanFilter;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.awaitility.Awaitility;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 
@@ -90,7 +82,9 @@ import org.springframework.boot.tomcat.TomcatConnectorCustomizer;
 import org.springframework.boot.tomcat.TomcatContextCustomizer;
 import org.springframework.boot.tomcat.TomcatEmbeddedContext;
 import org.springframework.boot.tomcat.TomcatProtocolHandlerCustomizer;
+import org.springframework.boot.tomcat.TomcatServerCustomizer;
 import org.springframework.boot.tomcat.TomcatWebServer;
+import org.springframework.boot.tomcat.TomcatWebServerFactoryRemoteIpValveTests;
 import org.springframework.boot.web.server.PortInUseException;
 import org.springframework.boot.web.server.Shutdown;
 import org.springframework.boot.web.server.Ssl;
@@ -100,8 +94,6 @@ import org.springframework.boot.web.server.servlet.ConfigurableServletWebServerF
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -109,11 +101,12 @@ import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.util.FileSystemUtils;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.assertArg;
 import static org.mockito.BDDMockito.then;
@@ -160,7 +153,9 @@ class TomcatServletWebServerFactoryTests extends AbstractServletWebServerFactory
 		assertThat(factory.getContextLifecycleListeners()).isEmpty();
 		TomcatWebServer tomcatWebServer = (TomcatWebServer) factory.getWebServer();
 		this.webServer = tomcatWebServer;
-		assertThat(tomcatWebServer.getTomcat().getServer().findLifecycleListeners()).isEmpty();
+		assertThat(tomcatWebServer.getTomcat().getServer().findLifecycleListeners())
+			.extracting((listener) -> listener.getClass().getSimpleName())
+			.containsExactly("CleanTempDirsListener");
 	}
 
 	@Test
@@ -169,8 +164,8 @@ class TomcatServletWebServerFactoryTests extends AbstractServletWebServerFactory
 		factory.setUseApr(true);
 		TomcatWebServer tomcatWebServer = (TomcatWebServer) factory.getWebServer();
 		this.webServer = tomcatWebServer;
-		assertThat(tomcatWebServer.getTomcat().getServer().findLifecycleListeners()).singleElement()
-			.isInstanceOf(AprLifecycleListener.class);
+		assertThat(tomcatWebServer.getTomcat().getServer().findLifecycleListeners())
+			.anyMatch(AprLifecycleListener.class::isInstance);
 	}
 
 	@Test
@@ -364,6 +359,37 @@ class TomcatServletWebServerFactoryTests extends AbstractServletWebServerFactory
 		assertThatIllegalArgumentException()
 			.isThrownBy(() -> factory.addProtocolHandlerCustomizers((TomcatProtocolHandlerCustomizer[]) null))
 			.withMessageContaining("'protocolHandlerCustomizers' must not be null");
+	}
+
+	@Test
+	@SuppressWarnings("NullAway") // Test null check
+	void setNullTomcatServerCustomizersThrows() {
+		TomcatServletWebServerFactory factory = getFactory();
+		assertThatIllegalArgumentException().isThrownBy(() -> factory.setServerCustomizers(null))
+			.withMessageContaining("'serverCustomizers' must not be null");
+	}
+
+	@Test
+	@SuppressWarnings("NullAway") // Test null check
+	void addNullTomcatServerCustomizersThrows() {
+		TomcatServletWebServerFactory factory = getFactory();
+		assertThatIllegalArgumentException()
+			.isThrownBy(() -> factory.addServerCustomizers((TomcatServerCustomizer[]) null))
+			.withMessageContaining("'serverCustomizers' must not be null");
+	}
+
+	@Test
+	void tomcatServerCustomizersShouldBeInvoked() {
+		TomcatServletWebServerFactory factory = getFactory();
+		TomcatServerCustomizer[] customizers = new TomcatServerCustomizer[4];
+		Arrays.setAll(customizers, (i) -> mock(TomcatServerCustomizer.class));
+		factory.setServerCustomizers(Arrays.asList(customizers[0], customizers[1]));
+		factory.addServerCustomizers(customizers[2], customizers[3]);
+		this.webServer = factory.getWebServer();
+		InOrder ordered = inOrder((Object[]) customizers);
+		for (TomcatServerCustomizer customizer : customizers) {
+			then(customizer).should(ordered).customize(any(Server.class));
+		}
 	}
 
 	@Test
@@ -571,14 +597,15 @@ class TomcatServletWebServerFactoryTests extends AbstractServletWebServerFactory
 		assertThat(servletContext).isNotNull();
 		File temp = (File) servletContext.getAttribute(ServletContext.TEMPDIR);
 		FileSystemUtils.deleteRecursively(temp);
-		RestTemplate restTemplate = new RestTemplate();
-		HttpHeaders headers = new HttpHeaders();
+		RestClient restClient = RestClient.create();
 		MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
 		body.add("file", new ByteArrayResource(new byte[1024 * 1024]));
-		headers.setContentType(MediaType.MULTIPART_FORM_DATA);
-		HttpEntity<MultiValueMap<String, Object>> requestEntity = new HttpEntity<>(body, headers);
-		ResponseEntity<String> response = restTemplate.postForEntity(getLocalUrl("/upload"), requestEntity,
-				String.class);
+		ResponseEntity<String> response = restClient.post()
+			.uri(getLocalUrl("/upload"))
+			.contentType(MediaType.MULTIPART_FORM_DATA)
+			.body(body)
+			.retrieve()
+			.toEntity(String.class);
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
 	}
 
@@ -688,7 +715,8 @@ class TomcatServletWebServerFactoryTests extends AbstractServletWebServerFactory
 		this.webServer.start();
 		RememberingHostnameVerifier verifier = new RememberingHostnameVerifier();
 		SSLContext sslContext = new SSLContextBuilder().loadTrustMaterial(null, new TrustSelfSignedStrategy()).build();
-		TlsSocketStrategy tlsSocketStrategy = new DefaultClientTlsStrategy(sslContext, verifier);
+		DefaultClientTlsStrategy tlsSocketStrategy = new DefaultClientTlsStrategy(sslContext,
+				HostnameVerificationPolicy.CLIENT, verifier);
 		HttpComponentsClientHttpRequestFactory requestFactory = createHttpComponentsRequestFactory(tlsSocketStrategy);
 		assertThat(getResponse(getLocalUrl("https", "/test.txt"), requestFactory)).isEqualTo("test");
 		assertThat(verifier.getLastPrincipal()).isEqualTo("CN=1");
@@ -696,6 +724,33 @@ class TomcatServletWebServerFactoryTests extends AbstractServletWebServerFactory
 		bundles.updateBundle("test", createPemSslBundle("classpath:2.crt", "classpath:2.key"));
 		assertThat(getResponse(getLocalUrl("https", "/test.txt"), requestFactory)).isEqualTo("test");
 		assertThat(verifier.getLastPrincipal()).isEqualTo("CN=2");
+	}
+
+	@Test
+	@WithPackageResources({ "1.crt", "1.key", "2.crt", "2.key" })
+	void shouldRetainSslHostConfigCustomizationsWhenReloadingSslBundles() throws Exception {
+		TomcatServletWebServerFactory factory = getFactory();
+		addTestTxtFile(factory);
+		DefaultSslBundleRegistry bundles = new DefaultSslBundleRegistry("test",
+				createPemSslBundle("classpath:1.crt", "classpath:1.key"));
+		factory.setSslBundles(bundles);
+		factory.setSsl(Ssl.forBundle("test"));
+		factory.addConnectorCustomizers((connector) -> {
+			if (connector.getProtocolHandler() instanceof AbstractHttp11Protocol<?> protocol) {
+				for (SSLHostConfig sslHostConfig : protocol.findSslHostConfigs()) {
+					sslHostConfig.setSessionTimeout(12345);
+				}
+			}
+		});
+		this.webServer = factory.getWebServer();
+		this.webServer.start();
+		bundles.updateBundle("test", createPemSslBundle("classpath:2.crt", "classpath:2.key"));
+		Connector connector = ((TomcatWebServer) this.webServer).getTomcat().getConnector();
+		AbstractHttp11Protocol<?> protocol = (AbstractHttp11Protocol<?>) connector.getProtocolHandler();
+		assertThat(protocol.findSslHostConfigs()).hasSize(1);
+		SSLHostConfig sslHostConfig = protocol.findSslHostConfigs()[0];
+		assertThat(sslHostConfig.getSessionTimeout()).isEqualTo(12345);
+		assertThat(sslHostConfig.getCertificates()).hasSize(1);
 	}
 
 	@Test
@@ -710,6 +765,22 @@ class TomcatServletWebServerFactoryTests extends AbstractServletWebServerFactory
 		HttpComponentsClientHttpRequestFactory requestFactory = createHttpComponentsRequestFactory(
 				createTrustSelfSignedTlsSocketStrategy());
 		assertThat(getResponse(getLocalUrl("https", "/test.txt"), requestFactory)).isEqualTo("test");
+	}
+
+	@Test
+	@Override
+	protected void forwardedRequestHeadersWhenRfcForwardedNamingAndActualHeaderIsRfc() throws Exception {
+		assertThatIllegalStateException()
+			.isThrownBy(() -> super.forwardedRequestHeadersWhenRfcForwardedNamingAndActualHeaderIsRfc())
+			.withMessageContaining("Tomcat does not support RFC 7239");
+	}
+
+	@Test
+	@Override
+	protected void forwardedRequestHeadersWhenRfcForwardedNamingAndActualHeaderIsXForwarded() throws Exception {
+		assertThatIllegalStateException()
+			.isThrownBy(() -> super.forwardedRequestHeadersWhenRfcForwardedNamingAndActualHeaderIsXForwarded())
+			.withMessageContaining("Tomcat does not support RFC 7239");
 	}
 
 	@Override
@@ -768,6 +839,22 @@ class TomcatServletWebServerFactoryTests extends AbstractServletWebServerFactory
 	@Override
 	protected String startedLogMessage() {
 		return TomcatAccess.getStartedLogMessage((TomcatWebServer) this.webServer);
+	}
+
+	@Nested
+	class TomcatServletWebServerFactoryRemoteIpValveTests
+			extends TomcatWebServerFactoryRemoteIpValveTests<TomcatServletWebServerFactory> {
+
+		@Override
+		protected TomcatServletWebServerFactory getFactory() {
+			return TomcatServletWebServerFactoryTests.this.getFactory();
+		}
+
+		@Override
+		protected TomcatWebServer getWebServer(TomcatServletWebServerFactory factory) {
+			return (TomcatWebServer) factory.getWebServer();
+		}
+
 	}
 
 	private static final class RememberingHostnameVerifier implements HostnameVerifier {

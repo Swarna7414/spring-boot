@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.devtools.autoconfigure;
@@ -20,14 +9,13 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Collection;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 
 import javax.sql.DataSource;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
+import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.annotation.AnnotatedGenericBeanDefinition;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.util.TestPropertyValues;
@@ -35,8 +23,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willReturn;
@@ -49,7 +37,7 @@ import static org.mockito.Mockito.spy;
  *
  * @author Andy Wilkinson
  */
-abstract class AbstractDevToolsDataSourceAutoConfigurationTests {
+abstract class AbstractDevToolsDataSourceAutoConfigurationTests extends AbstractDevToolsAutoConfigurationTests {
 
 	@Test
 	void singleManuallyConfiguredDataSourceIsNotClosed() throws Exception {
@@ -90,20 +78,6 @@ abstract class AbstractDevToolsDataSourceAutoConfigurationTests {
 		willReturn(connection).given(dataSource).getConnection();
 		given(connection.createStatement()).willReturn(statement);
 		return statement;
-	}
-
-	protected ConfigurableApplicationContext getContext(Supplier<ConfigurableApplicationContext> supplier)
-			throws Exception {
-		AtomicReference<ConfigurableApplicationContext> atomicReference = new AtomicReference<>();
-		Thread thread = new Thread(() -> {
-			ConfigurableApplicationContext context = supplier.get();
-			atomicReference.getAndSet(context);
-		});
-		thread.start();
-		thread.join();
-		ConfigurableApplicationContext context = atomicReference.get();
-		assertThat(context).isNotNull();
-		return context;
 	}
 
 	protected final ConfigurableApplicationContext createContext(Class<?>... classes) {
@@ -165,10 +139,10 @@ abstract class AbstractDevToolsDataSourceAutoConfigurationTests {
 
 	}
 
-	static class DataSourceSpyBeanPostProcessor implements BeanPostProcessor {
+	static class DataSourceSpyBeanPostProcessor implements BeanPostProcessor, Ordered {
 
 		@Override
-		public Object postProcessBeforeInitialization(Object bean, String beanName) {
+		public @Nullable Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
 			if (bean instanceof DataSource) {
 				bean = spy(bean);
 			}
@@ -176,8 +150,8 @@ abstract class AbstractDevToolsDataSourceAutoConfigurationTests {
 		}
 
 		@Override
-		public Object postProcessAfterInitialization(Object bean, String beanName) {
-			return bean;
+		public int getOrder() {
+			return Ordered.LOWEST_PRECEDENCE;
 		}
 
 	}

@@ -1,26 +1,21 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.opentelemetry.autoconfigure.logging;
 
+import java.time.Duration;
 import java.util.Collection;
+import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import io.opentelemetry.context.Context;
+import io.opentelemetry.exporter.otlp.http.logs.OtlpHttpLogRecordExporter;
 import io.opentelemetry.sdk.common.CompletableResultCode;
+import io.opentelemetry.sdk.logs.LogLimits;
 import io.opentelemetry.sdk.logs.LogRecordProcessor;
 import io.opentelemetry.sdk.logs.ReadWriteLogRecord;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
@@ -28,12 +23,16 @@ import io.opentelemetry.sdk.logs.SdkLoggerProviderBuilder;
 import io.opentelemetry.sdk.logs.data.LogRecordData;
 import io.opentelemetry.sdk.logs.export.BatchLogRecordProcessor;
 import io.opentelemetry.sdk.logs.export.LogRecordExporter;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.annotation.ImportCandidates;
 import org.springframework.boot.opentelemetry.autoconfigure.OpenTelemetrySdkAutoConfiguration;
+import org.springframework.boot.opentelemetry.autoconfigure.logging.otlp.OtlpLoggingAutoConfiguration;
+import org.springframework.boot.opentelemetry.autoconfigure.logging.otlp.OtlpLoggingConnectionDetails;
+import org.springframework.boot.opentelemetry.autoconfigure.logging.otlp.Transport;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
@@ -45,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Tests for {@link OpenTelemetryLoggingAutoConfiguration}.
  *
  * @author Moritz Halbritter
+ * @author Abdullah Alqahtani
  */
 class OpenTelemetryLoggingAutoConfigurationTests {
 
@@ -63,6 +63,16 @@ class OpenTelemetryLoggingAutoConfigurationTests {
 		this.contextRunner.run((context) -> {
 			assertThat(context).hasSingleBean(BatchLogRecordProcessor.class);
 			assertThat(context).hasSingleBean(SdkLoggerProvider.class);
+			assertThat(context).hasSingleBean(LogLimits.class);
+		});
+	}
+
+	@Test
+	void whenOpenTelemetryIsDisabledDoesNotProvideBeans() {
+		this.contextRunner.withPropertyValues("management.opentelemetry.enabled=false").run((context) -> {
+			assertThat(context).doesNotHaveBean(BatchLogRecordProcessor.class);
+			assertThat(context).doesNotHaveBean(SdkLoggerProvider.class);
+			assertThat(context).doesNotHaveBean(LogLimits.class);
 		});
 	}
 
@@ -123,6 +133,98 @@ class OpenTelemetryLoggingAutoConfigurationTests {
 			});
 	}
 
+	@Test
+	void logLimitsShouldBeConfiguredWithCustomProperties() {
+		this.contextRunner
+			.withPropertyValues("management.opentelemetry.logging.limits.max-attribute-value-length=256",
+					"management.opentelemetry.logging.limits.max-attributes=64")
+			.run((context) -> {
+				LogLimits logLimits = context.getBean(LogLimits.class);
+				assertThat(logLimits.getMaxAttributeValueLength()).isEqualTo(256);
+				assertThat(logLimits.getMaxNumberOfAttributes()).isEqualTo(64);
+			});
+	}
+
+	@Test
+	void shouldBackOffOnCustomLogLimitsBean() {
+		this.contextRunner.withUserConfiguration(CustomLogLimitsConfiguration.class).run((context) -> {
+			assertThat(context).hasSingleBean(LogLimits.class);
+			assertThat(context).hasBean("customLogLimits");
+		});
+	}
+
+	@Test
+	void shouldConfigureBatchLogRecordProcessorWithProperties() {
+		this.contextRunner
+			.withPropertyValues("management.opentelemetry.logging.export.timeout=45s",
+					"management.opentelemetry.logging.export.max-batch-size=256",
+					"management.opentelemetry.logging.export.max-queue-size=4096",
+					"management.opentelemetry.logging.export.schedule-delay=15s")
+			.run((context) -> {
+				assertThat(context).hasSingleBean(BatchLogRecordProcessor.class);
+				BatchLogRecordProcessor processor = context.getBean(BatchLogRecordProcessor.class);
+				assertThat(processor).extracting("worker")
+					.hasFieldOrPropertyWithValue("exporterTimeoutNanos", Duration.ofSeconds(45).toNanos())
+					.hasFieldOrPropertyWithValue("maxExportBatchSize", 256)
+					.hasFieldOrPropertyWithValue("scheduleDelayNanos", Duration.ofSeconds(15).toNanos())
+					.extracting("queue")
+					.isInstanceOfSatisfying(ArrayBlockingQueue.class,
+							(queue) -> assertThat(queue.remainingCapacity()).isEqualTo(4096));
+			});
+	}
+
+	@Test
+	void shouldConfigureBatchLogRecordProcessorWithInfiniteExportTimeout() {
+		this.contextRunner
+			.withPropertyValues("management.opentelemetry.logging.export.timeout=" + Duration.ofNanos(Long.MAX_VALUE))
+			.run((context) -> assertThat(context.getBean(BatchLogRecordProcessor.class)).extracting("worker")
+				.hasFieldOrPropertyWithValue("exporterTimeoutNanos", Long.MAX_VALUE));
+	}
+
+	@Test
+	void shouldPreferSignalSpecificEndpointOverCommonEndpointForLogging() {
+		new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(OtlpLoggingAutoConfiguration.class))
+			.withPropertyValues("management.opentelemetry.otlp.endpoint=http://common-host:4318",
+					"management.opentelemetry.logging.export.otlp.endpoint=http://logging-host:4318")
+			.run((context) -> {
+				assertThat(context).hasSingleBean(OtlpLoggingConnectionDetails.class);
+				OtlpLoggingConnectionDetails connectionDetails = context.getBean(OtlpLoggingConnectionDetails.class);
+				assertThat(connectionDetails.getUrl(Transport.HTTP)).isEqualTo("http://logging-host:4318");
+			});
+	}
+
+	@Test
+	void shouldMergeCommonAndSignalSpecificHeadersForLogging() {
+		new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(OtlpLoggingAutoConfiguration.class))
+			.withPropertyValues("management.opentelemetry.otlp.endpoint=http://localhost:4318",
+					"management.opentelemetry.otlp.headers.common-header=common-value",
+					"management.opentelemetry.otlp.headers.shared-header=common-wins",
+					"management.opentelemetry.logging.export.otlp.headers.logging-header=logging-value",
+					"management.opentelemetry.logging.export.otlp.headers.shared-header=logging-wins")
+			.run((context) -> {
+				assertThat(context).hasSingleBean(OtlpHttpLogRecordExporter.class);
+				OtlpHttpLogRecordExporter exporter = context.getBean(OtlpHttpLogRecordExporter.class);
+				assertThat(exporter).extracting("delegate.httpSender.headerSupplier")
+					.asInstanceOf(InstanceOfAssertFactories.type(Supplier.class))
+					.satisfies((headerSupplier) -> assertThat(headerSupplier.get())
+						.asInstanceOf(InstanceOfAssertFactories.map(String.class, List.class))
+						.containsEntry("common-header", List.of("common-value"))
+						.containsEntry("logging-header", List.of("logging-value"))
+						.containsEntry("shared-header", List.of("logging-wins")));
+			});
+	}
+
+	@Test
+	void shouldFallbackToCommonEndpointAndAppendPathForLogging() {
+		new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(OtlpLoggingAutoConfiguration.class))
+			.withPropertyValues("management.opentelemetry.otlp.endpoint=http://common-host:4318")
+			.run((context) -> {
+				assertThat(context).hasSingleBean(OtlpLoggingConnectionDetails.class);
+				OtlpLoggingConnectionDetails connectionDetails = context.getBean(OtlpLoggingConnectionDetails.class);
+				assertThat(connectionDetails.getUrl(Transport.HTTP)).isEqualTo("http://common-host:4318/v1/logs");
+			});
+	}
+
 	@Configuration(proxyBeanMethods = false)
 	static class UserConfiguration {
 
@@ -179,6 +281,16 @@ class OpenTelemetryLoggingAutoConfigurationTests {
 		@Bean
 		SdkLoggerProviderBuilderCustomizer customSdkLoggerProviderBuilderCustomizer2() {
 			return new NoopSdkLoggerProviderBuilderCustomizer();
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class CustomLogLimitsConfiguration {
+
+		@Bean
+		LogLimits customLogLimits() {
+			return LogLimits.builder().setMaxNumberOfAttributes(99).build();
 		}
 
 	}

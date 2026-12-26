@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.loader.tools;
@@ -45,6 +34,7 @@ import org.springframework.boot.loader.tools.AbstractJarWriter.EntryTransformer;
 import org.springframework.boot.loader.tools.AbstractJarWriter.UnpackHandler;
 import org.springframework.core.io.support.SpringFactoriesLoader;
 import org.springframework.util.Assert;
+import org.springframework.util.ObjectUtils;
 import org.springframework.util.StringUtils;
 
 /**
@@ -55,9 +45,13 @@ import org.springframework.util.StringUtils;
  * @author Stephane Nicoll
  * @author Madhura Bhave
  * @author Scott Frederick
+ * @author Wan bin yu
+ * @author Cobi Eun
  * @since 2.3.0
  */
 public abstract class Packager {
+
+	private static final String ADDITIONAL_CONFIGURATION_METADATA_PATH = "META-INF/additional-spring-configuration-metadata.json";
 
 	private static final String MAIN_CLASS_ATTRIBUTE = "Main-Class";
 
@@ -69,6 +63,8 @@ public abstract class Packager {
 
 	private static final String BOOT_LIB_ATTRIBUTE = "Spring-Boot-Lib";
 
+	private static final String BOOT_LIB_PROVIDED_ATTRIBUTE = "Spring-Boot-Lib-Provided";
+
 	private static final String BOOT_CLASSPATH_INDEX_ATTRIBUTE = "Spring-Boot-Classpath-Index";
 
 	private static final String BOOT_LAYERS_INDEX_ATTRIBUTE = "Spring-Boot-Layers-Index";
@@ -77,7 +73,7 @@ public abstract class Packager {
 
 	private static final String SBOM_FORMAT_ATTRIBUTE = "Sbom-Format";
 
-	private static final byte[] ZIP_FILE_HEADER = new byte[] { 'P', 'K', 3, 4 };
+	private static final byte[] ZIP_FILE_HEADER = { 'P', 'K', 3, 4 };
 
 	private static final long FIND_WARNING_TIMEOUT = TimeUnit.SECONDS.toMillis(10);
 
@@ -205,7 +201,7 @@ public abstract class Packager {
 		}
 		writer.writeManifest(buildManifest(sourceJar));
 		writeLoaderClasses(writer);
-		writer.writeEntries(sourceJar, getEntityTransformer(), libraries.getUnpackHandler(),
+		writer.writeEntries(sourceJar, getEntryTransformer(), libraries.getUnpackHandler(),
 				libraries.getLibraryLookup());
 		Map<String, Library> writtenLibraries = libraries.write(writer);
 		writeNativeImageArgFile(writer, sourceJar, writtenLibraries);
@@ -272,11 +268,14 @@ public abstract class Packager {
 			throws IOException {
 	}
 
-	private EntryTransformer getEntityTransformer() {
+	private EntryTransformer getEntryTransformer() {
+		EntryTransformer transformer = EntryTransformer.NONE;
 		if (getLayout() instanceof RepackagingLayout repackagingLayout) {
-			return new RepackagingEntryTransformer(repackagingLayout);
+			transformer = new RepackagingEntryTransformer(repackagingLayout);
 		}
-		return EntryTransformer.NONE;
+		EntryTransformer delegate = transformer;
+		String additionalMetadataLocation = getLayout().getClassesLocation() + ADDITIONAL_CONFIGURATION_METADATA_PATH;
+		return (entry) -> (entry.getName().equals(additionalMetadataLocation)) ? null : delegate.transform(entry);
 	}
 
 	private boolean isZip(InputStreamSupplier supplier) {
@@ -406,7 +405,12 @@ public abstract class Packager {
 		else {
 			attributes.putValue(BOOT_CLASSES_ATTRIBUTE, layout.getClassesLocation());
 		}
-		putIfHasLength(attributes, BOOT_LIB_ATTRIBUTE, getLayout().getLibraryLocation("", LibraryScope.COMPILE));
+		String libraryLocation = layout.getLibraryLocation("", LibraryScope.COMPILE);
+		putIfHasLength(attributes, BOOT_LIB_ATTRIBUTE, libraryLocation);
+		String providedLibraryLocation = layout.getLibraryLocation("", LibraryScope.PROVIDED);
+		if (!ObjectUtils.nullSafeEquals(providedLibraryLocation, libraryLocation)) {
+			putIfHasLength(attributes, BOOT_LIB_PROVIDED_ATTRIBUTE, providedLibraryLocation);
+		}
 		putIfHasLength(attributes, BOOT_CLASSPATH_INDEX_ATTRIBUTE, layout.getClasspathIndexFileLocation());
 		if (isLayered()) {
 			putIfHasLength(attributes, BOOT_LAYERS_INDEX_ATTRIBUTE, layout.getLayersIndexFileLocation());
@@ -422,7 +426,8 @@ public abstract class Packager {
 	}
 
 	private boolean isCycloneDxBom(JarEntry entry) {
-		if (!entry.getName().startsWith("META-INF/sbom/")) {
+		if (!entry.getName().startsWith("META-INF/sbom/")
+				&& !entry.getName().startsWith(getLayout().getClassesLocation() + "META-INF/sbom/")) {
 			return false;
 		}
 		return entry.getName().endsWith(".cdx.json") || entry.getName().endsWith("/bom.json");

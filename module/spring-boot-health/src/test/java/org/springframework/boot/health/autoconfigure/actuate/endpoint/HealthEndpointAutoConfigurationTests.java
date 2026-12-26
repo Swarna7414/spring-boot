@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.health.autoconfigure.actuate.endpoint;
@@ -30,6 +19,7 @@ import org.springframework.boot.actuate.endpoint.SecurityContext;
 import org.springframework.boot.actuate.endpoint.web.WebEndpointResponse;
 import org.springframework.boot.actuate.endpoint.web.WebServerNamespace;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.diagnostics.FailureAnalyzedException;
 import org.springframework.boot.health.actuate.endpoint.CompositeHealthDescriptor;
 import org.springframework.boot.health.actuate.endpoint.HealthDescriptor;
 import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
@@ -40,7 +30,6 @@ import org.springframework.boot.health.actuate.endpoint.HttpCodeStatusMapper;
 import org.springframework.boot.health.actuate.endpoint.IndicatedHealthDescriptor;
 import org.springframework.boot.health.actuate.endpoint.ReactiveHealthEndpointWebExtension;
 import org.springframework.boot.health.actuate.endpoint.StatusAggregator;
-import org.springframework.boot.health.autoconfigure.actuate.endpoint.HealthEndpointConfiguration.HealthEndpointGroupMembershipValidator.NoSuchHealthContributorException;
 import org.springframework.boot.health.autoconfigure.contributor.HealthContributorAutoConfiguration;
 import org.springframework.boot.health.autoconfigure.registry.HealthContributorRegistryAutoConfiguration;
 import org.springframework.boot.health.contributor.CompositeHealthContributor;
@@ -166,8 +155,9 @@ class HealthEndpointAutoConfigurationTests {
 			.withPropertyValues("management.endpoint.health.group.ready.include=composite/b/c,nope")
 			.run((context) -> {
 				assertThat(context).hasFailed();
-				assertThat(context.getStartupFailure()).isInstanceOf(NoSuchHealthContributorException.class)
-					.hasMessage("Included health contributor 'nope' in group 'ready' does not exist");
+				assertThat(context.getStartupFailure()).isInstanceOf(FailureAnalyzedException.class)
+					.hasMessage("Health contributor 'nope' defined in "
+							+ "'management.endpoint.health.group.ready.include' does not exist");
 			});
 	}
 
@@ -178,8 +168,9 @@ class HealthEndpointAutoConfigurationTests {
 					"management.endpoint.health.group.ready.include=*")
 			.run((context) -> {
 				assertThat(context).hasFailed();
-				assertThat(context.getStartupFailure()).isInstanceOf(NoSuchHealthContributorException.class)
-					.hasMessage("Excluded health contributor 'composite/b/d' in group 'ready' does not exist");
+				assertThat(context.getStartupFailure()).isInstanceOf(FailureAnalyzedException.class)
+					.hasMessage("Health contributor 'composite/b/d' defined in "
+							+ "'management.endpoint.health.group.ready.exclude' does not exist");
 			});
 	}
 

@@ -1,35 +1,31 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jpa;
 
 import java.util.Collections;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import javax.sql.DataSource;
 
 import jakarta.persistence.spi.PersistenceProvider;
 import org.assertj.core.api.InstanceOfAssertFactories;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
+import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.orm.jpa.persistenceunit.PersistenceUnitPostProcessor;
 import org.springframework.orm.jpa.vendor.AbstractJpaVendorAdapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -86,9 +82,76 @@ class EntityManagerFactoryBuilderTests {
 			.containsExactly(postProcessor, postProcessor2);
 	}
 
-	private EntityManagerFactoryBuilder createEmptyBuilder() {
+	@Test
+	void requireBootstrapExecutorWhenExecutorProvidedDoesNotThrow() {
+		EntityManagerFactoryBuilder builder = createEmptyBuilder();
+		builder.requireBootstrapExecutor(() -> new IllegalStateException("BAD"));
+		builder.setBootstrapExecutor(new SimpleAsyncTaskExecutor());
+		DataSource dataSource = mock();
+		assertThatNoException().isThrownBy(builder.dataSource(dataSource)::build);
+	}
+
+	/**
+	 * @deprecated since 4.1.1 for removal in 4.3.0
+	 */
+	@Test
+	@Deprecated(since = "4.1.1", forRemoval = true)
+	@SuppressWarnings("removal")
+	void requireBootstrapExecutorWhenFallbackExecutorProvidesExecutorDoesNotThrow() {
 		Function<DataSource, Map<String, ?>> jpaPropertiesFactory = (dataSource) -> Collections.emptyMap();
-		return new EntityManagerFactoryBuilder(new TestJpaVendorAdapter(), jpaPropertiesFactory, null);
+		EntityManagerFactoryBuilder builder = new EntityManagerFactoryBuilder(new TestJpaVendorAdapter(),
+				jpaPropertiesFactory, null, null, new SimpleAsyncTaskExecutor());
+		builder.requireBootstrapExecutor(() -> new IllegalStateException("BAD"));
+		DataSource dataSource = mock();
+		assertThatNoException().isThrownBy(builder.dataSource(dataSource)::build);
+	}
+
+	@Test
+	void requireBootstrapExecutorWhenExecutorAndNoFallbackExecutorThrowsException() {
+		EntityManagerFactoryBuilder builder = createEmptyBuilder();
+		builder.requireBootstrapExecutor(() -> new IllegalStateException("BAD"));
+		DataSource dataSource = mock();
+		assertThatIllegalStateException().isThrownBy(builder.dataSource(dataSource)::build).withMessage("BAD");
+	}
+
+	@Test
+	void requireBootstrapExecutorWhenSupplierReturnsNullExecutorAndNoFallbackExecutorThrowsException() {
+		EntityManagerFactoryBuilder builder = createEmptyBuilder();
+		builder.requireBootstrapExecutor(() -> null);
+		DataSource dataSource = mock();
+		assertThatIllegalStateException().isThrownBy(builder.dataSource(dataSource)::build)
+			.withMessage("A bootstrap executor is required");
+	}
+
+	@Test
+	void requireBootstrapExecutorWhenFallbackExecutorSupplierProvidesExecutorDoesNotThrow() {
+		EntityManagerFactoryBuilder builder = createEmptyBuilder(SimpleAsyncTaskExecutor::new);
+		builder.requireBootstrapExecutor(() -> new IllegalStateException("BAD"));
+		DataSource dataSource = mock();
+		assertThatNoException().isThrownBy(builder.dataSource(dataSource)::build);
+	}
+
+	@Test
+	void fallbackExecutorSupplierIsNotInvokedWhenBootstrapExecutorNotRequired() {
+		AtomicBoolean invoked = new AtomicBoolean();
+		EntityManagerFactoryBuilder builder = createEmptyBuilder(() -> {
+			invoked.set(true);
+			return new SimpleAsyncTaskExecutor();
+		});
+		DataSource dataSource = mock();
+		builder.dataSource(dataSource).build();
+		assertThat(invoked).isFalse();
+	}
+
+	private EntityManagerFactoryBuilder createEmptyBuilder() {
+		return createEmptyBuilder(() -> null);
+	}
+
+	private EntityManagerFactoryBuilder createEmptyBuilder(
+			Supplier<? extends @Nullable AsyncTaskExecutor> fallbackBootstrapExecutorSupplier) {
+		Function<DataSource, Map<String, ?>> jpaPropertiesFactory = (dataSource) -> Collections.emptyMap();
+		return new EntityManagerFactoryBuilder(new TestJpaVendorAdapter(), jpaPropertiesFactory, null, null,
+				fallbackBootstrapExecutorSupplier);
 	}
 
 	static class TestJpaVendorAdapter extends AbstractJpaVendorAdapter {

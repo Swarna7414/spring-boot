@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.logging.logback;
@@ -56,7 +45,7 @@ import org.springframework.aot.generate.GeneratedFiles.FileHandler;
 import org.springframework.aot.generate.GeneratedFiles.Kind;
 import org.springframework.aot.generate.GenerationContext;
 import org.springframework.aot.hint.MemberCategory;
-import org.springframework.aot.hint.SerializationHints;
+import org.springframework.aot.hint.ReflectionHints;
 import org.springframework.aot.hint.TypeReference;
 import org.springframework.beans.factory.aot.BeanFactoryInitializationAotContribution;
 import org.springframework.beans.factory.aot.BeanFactoryInitializationCode;
@@ -187,8 +176,8 @@ class SpringBootJoranConfigurator extends JoranConfigurator {
 				.handleFile(Kind.RESOURCE, MODEL_RESOURCE_LOCATION,
 						new RequireNewOrMatchingContentFileHandler(serializedModel));
 			generationContext.getRuntimeHints().resources().registerPattern(MODEL_RESOURCE_LOCATION);
-			SerializationHints serializationHints = generationContext.getRuntimeHints().serialization();
-			serializationTypes(this.model).forEach(serializationHints::registerType);
+			ReflectionHints reflectionHints = generationContext.getRuntimeHints().reflection();
+			serializationTypes(this.model).forEach(reflectionHints::registerJavaSerialization);
 			reflectionTypes(this.model).forEach((type) -> generationContext.getRuntimeHints()
 				.reflection()
 				.registerType(TypeReference.of(type), MemberCategory.INVOKE_PUBLIC_METHODS,
@@ -442,7 +431,7 @@ class SpringBootJoranConfigurator extends JoranConfigurator {
 			if (file.exists()) {
 				InputStreamSource content = file.getContent();
 				Assert.state(content != null, "Unable to get file content");
-				byte[] existingContent = content.getInputStream().readAllBytes();
+				byte[] existingContent = toByteArray(content);
 				if (!Arrays.equals(this.newContent, existingContent)) {
 					throw new IllegalStateException(
 							"Logging configuration differs from the configuration that has already been written. "
@@ -451,6 +440,12 @@ class SpringBootJoranConfigurator extends JoranConfigurator {
 			}
 			else {
 				file.create(new ByteArrayResource(this.newContent));
+			}
+		}
+
+		private byte[] toByteArray(InputStreamSource content) throws IOException {
+			try (InputStream inputStream = content.getInputStream()) {
+				return inputStream.readAllBytes();
 			}
 		}
 

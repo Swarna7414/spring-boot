@@ -1,22 +1,10 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build.architecture;
 
-import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -25,8 +13,6 @@ import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.lang.EvaluationResult;
-
-import org.springframework.util.ReflectionUtils;
 
 /**
  * Finds all configurations from auto-configurations (either nested configurations or
@@ -43,7 +29,7 @@ class AutoConfigurationChecker {
 		.and(ArchitectureRules.areNotKotlinClasses());
 
 	EvaluationResult check(JavaClasses javaClasses) {
-		AutoConfigurations autoConfigurations = new AutoConfigurations();
+		AutoConfigurations autoConfigurations = new AutoConfigurations(javaClasses);
 		for (JavaClass javaClass : javaClasses) {
 			if (isAutoConfigurationOrEnclosedInAutoConfiguration(javaClass)) {
 				autoConfigurations.add(javaClass);
@@ -74,23 +60,28 @@ class AutoConfigurationChecker {
 
 		private static final String CONFIGURATION = "org.springframework.context.annotation.Configuration";
 
-		private final Map<String, JavaClass> classes = new HashMap<>();
+		private final JavaClasses classes;
+
+		private final Map<String, JavaClass> autoConfigurationClasses = new HashMap<>();
+
+		AutoConfigurations(JavaClasses classes) {
+			this.classes = classes;
+		}
 
 		void add(JavaClass autoConfiguration) {
 			if (!autoConfiguration.isMetaAnnotatedWith(CONFIGURATION)) {
 				return;
 			}
-			if (this.classes.putIfAbsent(autoConfiguration.getName(), autoConfiguration) != null) {
+			if (this.autoConfigurationClasses.putIfAbsent(autoConfiguration.getName(), autoConfiguration) != null) {
 				return;
 			}
-			processImports(autoConfiguration, this.classes);
+			processImports(autoConfiguration, this.autoConfigurationClasses);
 		}
 
 		JavaClasses getConfigurations() {
-			// TODO: Find a way without reflection
-			Method method = ReflectionUtils.findMethod(JavaClasses.class, "of", Iterable.class);
-			ReflectionUtils.makeAccessible(method);
-			return (JavaClasses) ReflectionUtils.invokeMethod(method, null, this.classes.values());
+			DescribedPredicate<JavaClass> isAutoConfiguration = DescribedPredicate.describe("is an auto-configuration",
+					(c) -> this.autoConfigurationClasses.containsKey(c.getName()));
+			return this.classes.that(isAutoConfiguration);
 		}
 
 		private void processImports(JavaClass javaClass, Map<String, JavaClass> result) {

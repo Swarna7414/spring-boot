@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.buildpack.platform.docker.configuration;
@@ -21,6 +10,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -39,6 +29,10 @@ import org.springframework.boot.buildpack.platform.json.SharedJsonMapper;
 class CredentialHelper {
 
 	private static final String USR_LOCAL_BIN = "/usr/local/bin/";
+
+	private static final String OPT_HOMEBREW_BIN = "/opt/homebrew/bin/";
+
+	private static final String[] MAC_OS_BIN_DIRECTORIES = { OPT_HOMEBREW_BIN, USR_LOCAL_BIN };
 
 	private static final Set<String> CREDENTIAL_NOT_FOUND_MESSAGES = Set.of("credentials not found in native keychain",
 			"no credentials server URL", "no credentials username");
@@ -79,7 +73,7 @@ class CredentialHelper {
 		if (Platform.isWindows()) {
 			processBuilder.command("cmd", "/c");
 		}
-		processBuilder.command(this.executable, action);
+		processBuilder.command().addAll(Arrays.asList(this.executable, action));
 		return processBuilder;
 	}
 
@@ -91,16 +85,19 @@ class CredentialHelper {
 			if (!Platform.isMac()) {
 				throw ex;
 			}
-			try {
-				List<String> command = new ArrayList<>(processBuilder.command());
-				command.set(0, USR_LOCAL_BIN + command.get(0));
-				return processBuilder.command(command).start();
+			List<String> originalCommand = List.copyOf(processBuilder.command());
+			String executable = originalCommand.get(0);
+			for (String binDirectory : MAC_OS_BIN_DIRECTORIES) {
+				List<String> command = new ArrayList<>(originalCommand);
+				command.set(0, binDirectory + executable);
+				try {
+					return processBuilder.command(command).start();
+				}
+				catch (Exception suppressed) {
+					ex.addSuppressed(suppressed);
+				}
 			}
-			catch (Exception suppressed) {
-				// Suppresses the exception and rethrows the original exception
-				ex.addSuppressed(suppressed);
-				throw ex;
-			}
+			throw ex;
 		}
 	}
 

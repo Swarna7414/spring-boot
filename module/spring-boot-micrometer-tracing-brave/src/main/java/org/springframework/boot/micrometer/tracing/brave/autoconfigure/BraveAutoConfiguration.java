@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.tracing.brave.autoconfigure;
@@ -39,6 +28,7 @@ import io.micrometer.tracing.brave.bridge.CompositeSpanHandler;
 import io.micrometer.tracing.exporter.SpanExportingPredicate;
 import io.micrometer.tracing.exporter.SpanFilter;
 import io.micrometer.tracing.exporter.SpanReporter;
+import io.micrometer.tracing.propagation.Propagator;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -99,7 +89,7 @@ public final class BraveAutoConfiguration {
 	@Bean
 	@ConditionalOnMissingBean
 	Tracing braveTracing(Environment environment, List<SpanHandler> spanHandlers,
-			List<TracingCustomizer> tracingCustomizers, CurrentTraceContext currentTraceContext,
+			ObjectProvider<TracingCustomizer> tracingCustomizers, CurrentTraceContext currentTraceContext,
 			Factory propagationFactory, Sampler sampler) {
 		if (this.braveTracingProperties.isSpanJoiningSupported()) {
 			if (this.tracingProperties.getPropagation().getType() != null
@@ -127,9 +117,7 @@ public final class BraveAutoConfiguration {
 			.sampler(sampler)
 			.localServiceName(applicationName);
 		spanHandlers.forEach(builder::addSpanHandler);
-		for (TracingCustomizer tracingCustomizer : tracingCustomizers) {
-			tracingCustomizer.customize(builder);
-		}
+		tracingCustomizers.orderedStream().forEach((customizer) -> customizer.customize(builder));
 		return builder.build();
 	}
 
@@ -142,12 +130,10 @@ public final class BraveAutoConfiguration {
 	@Bean
 	@ConditionalOnMissingBean
 	CurrentTraceContext braveCurrentTraceContext(List<CurrentTraceContext.ScopeDecorator> scopeDecorators,
-			List<CurrentTraceContextCustomizer> currentTraceContextCustomizers) {
+			ObjectProvider<CurrentTraceContextCustomizer> currentTraceContextCustomizers) {
 		ThreadLocalCurrentTraceContext.Builder builder = ThreadLocalCurrentTraceContext.newBuilder();
 		scopeDecorators.forEach(builder::addScopeDecorator);
-		for (CurrentTraceContextCustomizer currentTraceContextCustomizer : currentTraceContextCustomizers) {
-			currentTraceContextCustomizer.customize(builder);
-		}
+		currentTraceContextCustomizers.orderedStream().forEach((customizer) -> customizer.customize(builder));
 		return builder.build();
 	}
 
@@ -166,7 +152,7 @@ public final class BraveAutoConfiguration {
 	}
 
 	@Bean
-	@ConditionalOnMissingBean
+	@ConditionalOnMissingBean(Propagator.class)
 	BravePropagator bravePropagator(Tracing tracing) {
 		return new BravePropagator(tracing);
 	}

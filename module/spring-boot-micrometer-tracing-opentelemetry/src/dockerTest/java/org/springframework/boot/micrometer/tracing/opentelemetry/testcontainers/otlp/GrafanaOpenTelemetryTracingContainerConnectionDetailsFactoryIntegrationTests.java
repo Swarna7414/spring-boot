@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.tracing.opentelemetry.testcontainers.otlp;
@@ -44,7 +33,7 @@ class GrafanaOpenTelemetryTracingContainerConnectionDetailsFactoryIntegrationTes
 
 	@Container
 	@ServiceConnection
-	static final LgtmStackContainer container = TestImage.container(LgtmStackContainer.class);
+	static final LgtmStackContainer container = TestImage.forContainer(LgtmStackContainer.class);
 
 	@Autowired
 	private OtlpTracingConnectionDetails connectionDetails;
@@ -55,6 +44,7 @@ class GrafanaOpenTelemetryTracingContainerConnectionDetailsFactoryIntegrationTes
 			.isEqualTo("%s/v1/traces".formatted(container.getOtlpHttpUrl()));
 		assertThat(this.connectionDetails.getUrl(Transport.GRPC))
 			.isEqualTo("%s/v1/traces".formatted(container.getOtlpGrpcUrl()));
+		assertThat(this.connectionDetails.getSslBundle()).isNull();
 	}
 
 	@Configuration(proxyBeanMethods = false)

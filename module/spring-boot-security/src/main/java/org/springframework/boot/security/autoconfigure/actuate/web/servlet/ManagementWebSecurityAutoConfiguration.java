@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.security.autoconfigure.actuate.web.servlet;
@@ -24,12 +13,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type;
 import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
-import org.springframework.boot.security.autoconfigure.web.servlet.ConditionalOnDefaultWebSecurity;
+import org.springframework.boot.security.autoconfigure.web.servlet.ConditionalOnDefaultServletWebSecurity;
 import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties;
 import org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -53,19 +43,19 @@ import static org.springframework.security.config.Customizer.withDefaults;
 				"org.springframework.boot.actuate.autoconfigure.info.InfoEndpointAutoConfiguration" })
 @ConditionalOnWebApplication(type = Type.SERVLET)
 @ConditionalOnClass({ RequestMatcher.class, WebEndpointAutoConfiguration.class })
-@ConditionalOnDefaultWebSecurity
+@ConditionalOnDefaultServletWebSecurity
 public final class ManagementWebSecurityAutoConfiguration {
 
 	@Bean
 	@Order(SecurityFilterProperties.BASIC_AUTH_ORDER)
 	SecurityFilterChain managementSecurityFilterChain(Environment environment, HttpSecurity http) {
-		if (ClassUtils.isPresent("org.springframework.boot.health.actuate.endpoint.HealthEndpoint",
-				getClass().getClassLoader())) {
-			http.authorizeHttpRequests((requests) -> {
+		http.authorizeHttpRequests((requests) -> {
+			if (ClassUtils.isPresent("org.springframework.boot.health.actuate.endpoint.HealthEndpoint",
+					getClass().getClassLoader())) {
 				requests.requestMatchers(healthMatcher(), additionalHealthPathsMatcher()).permitAll();
-				requests.anyRequest().authenticated();
-			});
-		}
+			}
+			requests.anyRequest().authenticated();
+		});
 		if (ClassUtils.isPresent("org.springframework.web.servlet.DispatcherServlet", null)) {
 			http.cors(withDefaults());
 		}
@@ -75,11 +65,12 @@ public final class ManagementWebSecurityAutoConfiguration {
 	}
 
 	private RequestMatcher healthMatcher() {
-		return EndpointRequest.to(HealthEndpoint.class);
+		return EndpointRequest.to(HealthEndpoint.class).withHttpMethod(HttpMethod.GET);
 	}
 
 	private RequestMatcher additionalHealthPathsMatcher() {
-		return EndpointRequest.toAdditionalPaths(WebServerNamespace.SERVER, HealthEndpoint.class);
+		return EndpointRequest.toAdditionalPaths(WebServerNamespace.SERVER, HealthEndpoint.class)
+			.withHttpMethod(HttpMethod.GET);
 	}
 
 }

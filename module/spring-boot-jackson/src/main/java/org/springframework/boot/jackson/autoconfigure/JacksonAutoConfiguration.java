@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jackson.autoconfigure;
@@ -32,16 +21,27 @@ import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.core.StreamWriteConstraints;
+import tools.jackson.core.base.DecorableTSFactory.DecorableTSFBuilder;
 import tools.jackson.core.json.JsonFactory;
+import tools.jackson.core.json.JsonFactoryBuilder;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JacksonModule;
+import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.PropertyNamingStrategy;
 import tools.jackson.databind.cfg.ConstructorDetector;
 import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.cfg.HandlerInstantiator;
 import tools.jackson.databind.cfg.MapperBuilder;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.dataformat.cbor.CBORFactory;
+import tools.jackson.dataformat.cbor.CBORFactoryBuilder;
 import tools.jackson.dataformat.cbor.CBORMapper;
+import tools.jackson.dataformat.xml.XmlFactory;
+import tools.jackson.dataformat.xml.XmlFactoryBuilder;
 import tools.jackson.dataformat.xml.XmlMapper;
 
 import org.springframework.aot.hint.ReflectionHints;
@@ -56,10 +56,14 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.PropertyMapper;
 import org.springframework.boot.jackson.JacksonComponentModule;
 import org.springframework.boot.jackson.JacksonMixinModule;
 import org.springframework.boot.jackson.JacksonMixinModuleEntries;
 import org.springframework.boot.jackson.autoconfigure.JacksonProperties.ConstructorDetectorStrategy;
+import org.springframework.boot.jackson.autoconfigure.JacksonProperties.Factory.Constraints;
+import org.springframework.boot.jackson.autoconfigure.JacksonProperties.Factory.Constraints.Read;
+import org.springframework.boot.jackson.autoconfigure.JacksonProperties.Factory.Constraints.Write;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -96,19 +100,21 @@ public final class JacksonAutoConfiguration {
 	}
 
 	@Bean
-	@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
 	@ConditionalOnMissingBean
-	JsonMapper.Builder jsonMapperBuilder(ObjectProvider<JsonFactory> jsonFactory,
-			List<JsonMapperBuilderCustomizer> customizers) {
-		JsonMapper.Builder builder = JsonMapper.builder(jsonFactory.getIfAvailable(JsonFactory::new));
-		customize(builder, customizers);
-		return builder;
+	JsonFactory jsonFactory(ObjectProvider<JsonFactoryBuilderCustomizer> customizers) {
+		JsonFactoryBuilder builder = JsonFactory.builder();
+		customizers.orderedStream().forEach((customizer) -> customizer.customize(builder));
+		return builder.build();
 	}
 
-	private void customize(JsonMapper.Builder builder, List<JsonMapperBuilderCustomizer> customizers) {
-		for (JsonMapperBuilderCustomizer customizer : customizers) {
-			customizer.customize(builder);
-		}
+	@Bean
+	@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
+	@ConditionalOnMissingBean
+	JsonMapper.Builder jsonMapperBuilder(ObjectProvider<JsonMapperBuilderCustomizer> customizers,
+			JsonFactory jsonFactory) {
+		JsonMapper.Builder builder = JsonMapper.builder(jsonFactory);
+		customizers.orderedStream().forEach((customizer) -> customizer.customize(builder));
+		return builder;
 	}
 
 	@Bean
@@ -139,20 +145,45 @@ public final class JacksonAutoConfiguration {
 
 	@Configuration(proxyBeanMethods = false)
 	@EnableConfigurationProperties(JacksonProperties.class)
-	static class JacksonJsonMapperBuilderCustomizerConfiguration {
+	static class JacksonJsonCustomizerConfiguration {
+
+		private final JacksonProperties jacksonProperties;
+
+		JacksonJsonCustomizerConfiguration(JacksonProperties jacksonProperties) {
+			this.jacksonProperties = jacksonProperties;
+		}
 
 		@Bean
-		StandardJsonMapperBuilderCustomizer standardJsonMapperBuilderCustomizer(JacksonProperties jacksonProperties,
-				ObjectProvider<JacksonModule> modules) {
-			return new StandardJsonMapperBuilderCustomizer(jacksonProperties, modules.stream().toList());
+		StandardJsonFactoryBuilderCustomizer standardJsonFactoryBuilderCustomizer() {
+			return new StandardJsonFactoryBuilderCustomizer(this.jacksonProperties);
+		}
+
+		@Bean
+		StandardJsonMapperBuilderCustomizer standardJsonMapperBuilderCustomizer(ObjectProvider<JacksonModule> modules,
+				ApplicationContext context) {
+			return new StandardJsonMapperBuilderCustomizer(this.jacksonProperties, modules.stream().toList(), context);
+		}
+
+		static final class StandardJsonFactoryBuilderCustomizer
+				extends AbstractFactoryBuilderCustomizer<JsonFactoryBuilder> implements JsonFactoryBuilderCustomizer {
+
+			StandardJsonFactoryBuilderCustomizer(JacksonProperties jacksonProperties) {
+				super(jacksonProperties);
+			}
+
+			@Override
+			public void customize(JsonFactoryBuilder jsonFactoryBuilder) {
+				super.customize(jsonFactoryBuilder);
+			}
+
 		}
 
 		static final class StandardJsonMapperBuilderCustomizer
 				extends AbstractMapperBuilderCustomizer<JsonMapper.Builder> implements JsonMapperBuilderCustomizer {
 
-			StandardJsonMapperBuilderCustomizer(JacksonProperties jacksonProperties,
-					Collection<JacksonModule> modules) {
-				super(jacksonProperties, modules);
+			StandardJsonMapperBuilderCustomizer(JacksonProperties jacksonProperties, Collection<JacksonModule> modules,
+					ApplicationContext context) {
+				super(jacksonProperties, modules, context);
 			}
 
 			@Override
@@ -191,6 +222,30 @@ public final class JacksonAutoConfiguration {
 	@EnableConfigurationProperties(JacksonCborProperties.class)
 	static class CborConfiguration {
 
+		private final JacksonProperties jacksonProperties;
+
+		CborConfiguration(JacksonProperties jacksonProperties) {
+			this.jacksonProperties = jacksonProperties;
+		}
+
+		@Bean
+		@ConditionalOnMissingBean
+		CBORFactory cborFactory(ObjectProvider<CborFactoryBuilderCustomizer> customizers) {
+			CBORFactoryBuilder builder = CBORFactory.builder();
+			customizers.orderedStream().forEach((customizer) -> customizer.customize(builder));
+			return builder.build();
+		}
+
+		@Bean
+		@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
+		@ConditionalOnMissingBean
+		CBORMapper.Builder cborMapperBuilder(CBORFactory factory,
+				ObjectProvider<CborMapperBuilderCustomizer> customizers) {
+			CBORMapper.Builder builder = CBORMapper.builder(factory);
+			customizers.orderedStream().forEach((customizer) -> customizer.customize(builder));
+			return builder;
+		}
+
 		@Bean
 		@ConditionalOnMissingBean
 		CBORMapper cborMapper(CBORMapper.Builder builder) {
@@ -198,25 +253,29 @@ public final class JacksonAutoConfiguration {
 		}
 
 		@Bean
-		@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
-		@ConditionalOnMissingBean
-		CBORMapper.Builder cborMapperBuilder(List<CborMapperBuilderCustomizer> customizers) {
-			CBORMapper.Builder builder = CBORMapper.builder();
-			customize(builder, customizers);
-			return builder;
-		}
-
-		private void customize(CBORMapper.Builder builder, List<CborMapperBuilderCustomizer> customizers) {
-			for (CborMapperBuilderCustomizer customizer : customizers) {
-				customizer.customize(builder);
-			}
+		StandardCborFactoryBuilderCustomizer standardCborFactoryBuilderCustomizer() {
+			return new StandardCborFactoryBuilderCustomizer(this.jacksonProperties);
 		}
 
 		@Bean
-		StandardCborMapperBuilderCustomizer standardCborMapperBuilderCustomizer(JacksonProperties jacksonProperties,
-				ObjectProvider<JacksonModule> modules, JacksonCborProperties cborProperties) {
-			return new StandardCborMapperBuilderCustomizer(jacksonProperties, modules.stream().toList(),
-					cborProperties);
+		StandardCborMapperBuilderCustomizer standardCborMapperBuilderCustomizer(ObjectProvider<JacksonModule> modules,
+				JacksonCborProperties cborProperties, ApplicationContext context) {
+			return new StandardCborMapperBuilderCustomizer(this.jacksonProperties, modules.stream().toList(),
+					cborProperties, context);
+		}
+
+		static final class StandardCborFactoryBuilderCustomizer
+				extends AbstractFactoryBuilderCustomizer<CBORFactoryBuilder> implements CborFactoryBuilderCustomizer {
+
+			StandardCborFactoryBuilderCustomizer(JacksonProperties jacksonProperties) {
+				super(jacksonProperties);
+			}
+
+			@Override
+			public void customize(CBORFactoryBuilder cborFactoryBuilder) {
+				super.customize(cborFactoryBuilder);
+			}
+
 		}
 
 		static class StandardCborMapperBuilderCustomizer extends AbstractMapperBuilderCustomizer<CBORMapper.Builder>
@@ -225,8 +284,8 @@ public final class JacksonAutoConfiguration {
 			private final JacksonCborProperties cborProperties;
 
 			StandardCborMapperBuilderCustomizer(JacksonProperties jacksonProperties, Collection<JacksonModule> modules,
-					JacksonCborProperties cborProperties) {
-				super(jacksonProperties, modules);
+					JacksonCborProperties cborProperties, ApplicationContext context) {
+				super(jacksonProperties, modules, context);
 				this.cborProperties = cborProperties;
 			}
 
@@ -246,6 +305,30 @@ public final class JacksonAutoConfiguration {
 	@EnableConfigurationProperties(JacksonXmlProperties.class)
 	static class XmlConfiguration {
 
+		private final JacksonProperties jacksonProperties;
+
+		XmlConfiguration(JacksonProperties jacksonProperties) {
+			this.jacksonProperties = jacksonProperties;
+		}
+
+		@Bean
+		@ConditionalOnMissingBean
+		XmlFactory xmlFactory(ObjectProvider<XmlFactoryBuilderCustomizer> customizers) {
+			XmlFactoryBuilder builder = XmlFactory.builder();
+			customizers.orderedStream().forEach((customizer) -> customizer.customize(builder));
+			return builder.build();
+		}
+
+		@Bean
+		@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
+		@ConditionalOnMissingBean
+		XmlMapper.Builder xmlMapperBuilder(XmlFactory xmlFactory,
+				ObjectProvider<XmlMapperBuilderCustomizer> customizers) {
+			XmlMapper.Builder builder = XmlMapper.builder(xmlFactory);
+			customizers.orderedStream().forEach((customizer) -> customizer.customize(builder));
+			return builder;
+		}
+
 		@Bean
 		@ConditionalOnMissingBean
 		XmlMapper xmlMapper(XmlMapper.Builder builder) {
@@ -253,24 +336,15 @@ public final class JacksonAutoConfiguration {
 		}
 
 		@Bean
-		@Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
-		@ConditionalOnMissingBean
-		XmlMapper.Builder xmlMapperBuilder(List<XmlMapperBuilderCustomizer> customizers) {
-			XmlMapper.Builder builder = XmlMapper.builder();
-			customize(builder, customizers);
-			return builder;
-		}
-
-		private void customize(XmlMapper.Builder builder, List<XmlMapperBuilderCustomizer> customizers) {
-			for (XmlMapperBuilderCustomizer customizer : customizers) {
-				customizer.customize(builder);
-			}
+		StandardXmlFactoryBuilderCustomizer standardXmlFactoryBuilderCustomizer() {
+			return new StandardXmlFactoryBuilderCustomizer(this.jacksonProperties);
 		}
 
 		@Bean
-		StandardXmlMapperBuilderCustomizer standardXmlMapperBuilderCustomizer(JacksonProperties jacksonProperties,
-				ObjectProvider<JacksonModule> modules, JacksonXmlProperties xmlProperties) {
-			return new StandardXmlMapperBuilderCustomizer(jacksonProperties, modules.stream().toList(), xmlProperties);
+		StandardXmlMapperBuilderCustomizer standardXmlMapperBuilderCustomizer(ObjectProvider<JacksonModule> modules,
+				JacksonXmlProperties xmlProperties, ApplicationContext context) {
+			return new StandardXmlMapperBuilderCustomizer(this.jacksonProperties, modules.stream().toList(),
+					xmlProperties, context);
 		}
 
 		@Configuration(proxyBeanMethods = false)
@@ -293,14 +367,28 @@ public final class JacksonAutoConfiguration {
 
 		}
 
+		static final class StandardXmlFactoryBuilderCustomizer
+				extends AbstractFactoryBuilderCustomizer<XmlFactoryBuilder> implements XmlFactoryBuilderCustomizer {
+
+			StandardXmlFactoryBuilderCustomizer(JacksonProperties jacksonProperties) {
+				super(jacksonProperties);
+			}
+
+			@Override
+			public void customize(XmlFactoryBuilder xmlFactoryBuilder) {
+				super.customize(xmlFactoryBuilder);
+			}
+
+		}
+
 		static class StandardXmlMapperBuilderCustomizer extends AbstractMapperBuilderCustomizer<XmlMapper.Builder>
 				implements XmlMapperBuilderCustomizer {
 
 			private final JacksonXmlProperties xmlProperties;
 
 			StandardXmlMapperBuilderCustomizer(JacksonProperties jacksonProperties, Collection<JacksonModule> modules,
-					JacksonXmlProperties xmlProperties) {
-				super(jacksonProperties, modules);
+					JacksonXmlProperties xmlProperties, ApplicationContext context) {
+				super(jacksonProperties, modules, context);
 				this.xmlProperties = xmlProperties;
 			}
 
@@ -346,15 +434,63 @@ public final class JacksonAutoConfiguration {
 
 	}
 
+	abstract static class AbstractFactoryBuilderCustomizer<B extends DecorableTSFBuilder<?, ?>> implements Ordered {
+
+		private final JacksonProperties jacksonProperties;
+
+		AbstractFactoryBuilderCustomizer(JacksonProperties jacksonProperties) {
+			this.jacksonProperties = jacksonProperties;
+		}
+
+		@Override
+		public int getOrder() {
+			return 0;
+		}
+
+		protected void customize(B builder) {
+			Constraints constraints = this.jacksonProperties.getFactory().getConstraints();
+			builder.streamReadConstraints(readConstraintsFrom(constraints.getRead()));
+			builder.streamWriteConstraints(writeConstraintsFrom(constraints.getWrite()));
+		}
+
+		private StreamReadConstraints readConstraintsFrom(Read read) {
+			PropertyMapper map = PropertyMapper.get();
+			StreamReadConstraints.Builder constraintsBuilder = StreamReadConstraints.builder();
+			map.from(read::getMaxDocumentLength).to(constraintsBuilder::maxDocumentLength);
+			map.from(read::getMaxNameLength).to(constraintsBuilder::maxNameLength);
+			map.from(read::getMaxNestingDepth).to(constraintsBuilder::maxNestingDepth);
+			map.from(read::getMaxNumberLength).to(constraintsBuilder::maxNumberLength);
+			map.from(read::getMaxStringLength).to(constraintsBuilder::maxStringLength);
+			map.from(read::getMaxTokenCount).to(constraintsBuilder::maxTokenCount);
+			return constraintsBuilder.build();
+		}
+
+		private StreamWriteConstraints writeConstraintsFrom(Write write) {
+			PropertyMapper map = PropertyMapper.get();
+			StreamWriteConstraints.Builder constraintsBuilder = StreamWriteConstraints.builder();
+			map.from(write::getMaxNestingDepth).to(constraintsBuilder::maxNestingDepth);
+			return constraintsBuilder.build();
+		}
+
+	}
+
 	abstract static class AbstractMapperBuilderCustomizer<B extends MapperBuilder<?, ?>> implements Ordered {
 
 		private final JacksonProperties jacksonProperties;
 
 		private final Collection<JacksonModule> modules;
 
-		AbstractMapperBuilderCustomizer(JacksonProperties jacksonProperties, Collection<JacksonModule> modules) {
+		private final HandlerInstantiator handlerInstantiator;
+
+		private final ClassLoader classLoader;
+
+		AbstractMapperBuilderCustomizer(JacksonProperties jacksonProperties, Collection<JacksonModule> modules,
+				ApplicationContext context) {
 			this.jacksonProperties = jacksonProperties;
 			this.modules = modules;
+			this.handlerInstantiator = new SpringBeanHandlerInstantiator(context.getAutowireCapableBeanFactory());
+			ClassLoader classLoader = context.getClassLoader();
+			this.classLoader = (classLoader != null) ? classLoader : getClass().getClassLoader();
 		}
 
 		@Override
@@ -369,10 +505,12 @@ public final class JacksonAutoConfiguration {
 		protected void customize(B builder) {
 			if (this.jacksonProperties.isUseJackson2Defaults()) {
 				builder.configureForJackson2()
-					.disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS, DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS);
+					.disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS, DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS)
+					.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+					.disable(MapperFeature.DEFAULT_VIEW_INCLUSION);
 			}
 			if (this.jacksonProperties.isFindAndAddModules()) {
-				builder.findAndAddModules(getClass().getClassLoader());
+				builder.findAndAddModules(this.classLoader);
 			}
 			Include propertyInclusion = this.jacksonProperties.getDefaultPropertyInclusion();
 			if (propertyInclusion != null) {
@@ -382,6 +520,7 @@ public final class JacksonAutoConfiguration {
 			if (this.jacksonProperties.getTimeZone() != null) {
 				builder.defaultTimeZone(this.jacksonProperties.getTimeZone());
 			}
+			builder.handlerInstantiator(this.handlerInstantiator);
 			configureVisibility(builder, this.jacksonProperties.getVisibility());
 			configureFeatures(builder, this.jacksonProperties.getDeserialization(), builder::configure);
 			configureFeatures(builder, this.jacksonProperties.getSerialization(), builder::configure);
@@ -389,6 +528,8 @@ public final class JacksonAutoConfiguration {
 			configureFeatures(builder, this.jacksonProperties.getDatatype().getDatetime(), builder::configure);
 			configureFeatures(builder, this.jacksonProperties.getDatatype().getEnum(), builder::configure);
 			configureFeatures(builder, this.jacksonProperties.getDatatype().getJsonNode(), builder::configure);
+			configureFeatures(builder, this.jacksonProperties.getRead(), builder::configure);
+			configureFeatures(builder, this.jacksonProperties.getWrite(), builder::configure);
 			configureDateFormat(builder);
 			configurePropertyNamingStrategy(builder);
 			configureModules(builder);
@@ -500,13 +641,11 @@ public final class JacksonAutoConfiguration {
 
 		private void configureConstructorDetector(MapperBuilder<?, ?> builder) {
 			ConstructorDetectorStrategy strategy = this.jacksonProperties.getConstructorDetector();
-			if (strategy != null) {
-				switch (strategy) {
-					case USE_PROPERTIES_BASED -> builder.constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED);
-					case USE_DELEGATING -> builder.constructorDetector(ConstructorDetector.USE_DELEGATING);
-					case EXPLICIT_ONLY -> builder.constructorDetector(ConstructorDetector.EXPLICIT_ONLY);
-					default -> builder.constructorDetector(ConstructorDetector.DEFAULT);
-				}
+			switch (strategy) {
+				case USE_PROPERTIES_BASED -> builder.constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED);
+				case USE_DELEGATING -> builder.constructorDetector(ConstructorDetector.USE_DELEGATING);
+				case EXPLICIT_ONLY -> builder.constructorDetector(ConstructorDetector.EXPLICIT_ONLY);
+				default -> builder.constructorDetector(ConstructorDetector.DEFAULT);
 			}
 		}
 

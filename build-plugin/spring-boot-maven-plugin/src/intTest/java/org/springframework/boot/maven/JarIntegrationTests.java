@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.maven;
@@ -433,6 +422,27 @@ class JarIntegrationTests extends AbstractArchiveIntegrationTests {
 							"BOOT-INF/lib/jar-snapshot-0.0.1.BUILD-SNAPSHOT.jar",
 							"BOOT-INF/lib/jar-classifier-0.0.1-bravo.jar")
 					.doesNotContain("BOOT-INF/lib/jar-classifier-0.0.1-alpha.jar");
+			}
+		});
+	}
+
+	@TestTemplate
+	void whenJarIsRepackagedWithTheCustomLayersFromClasspath(MavenBuild mavenBuild) {
+		mavenBuild.project("jar-layered-custom-name").execute((project) -> {
+			File repackaged = new File(project, "jar/target/jar-layered-0.0.1.BUILD-SNAPSHOT.jar");
+			assertThat(jar(repackaged)).hasEntryWithNameStartingWith("BOOT-INF/classes/")
+				.hasEntryWithNameStartingWith("BOOT-INF/lib/jar-release")
+				.hasEntryWithNameStartingWith("BOOT-INF/lib/jar-snapshot");
+			try (JarFile jarFile = new JarFile(repackaged)) {
+				Map<String, List<String>> layerIndex = readLayerIndex(jarFile);
+				assertThat(layerIndex.keySet()).containsExactly("my-dependencies-name", "snapshot-dependencies",
+						"configuration", "application");
+				assertThat(layerIndex.get("application"))
+					.contains("BOOT-INF/lib/jar-release-0.0.1.RELEASE.jar",
+							"BOOT-INF/lib/jar-snapshot-0.0.1.BUILD-SNAPSHOT.jar",
+							"BOOT-INF/lib/jar-classifier-0.0.1-bravo.jar")
+					.doesNotContain("BOOT-INF/lib/jar-classifier-0.0.1-alpha.jar",
+							"BOOT-INF/lib/jar-layers-configuration-0.0.1.jar");
 			}
 		});
 	}

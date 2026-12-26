@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jdbc;
@@ -93,6 +82,35 @@ public final class DataSourceUnwrapper {
 		return unwrap(dataSource, target, target);
 	}
 
+	/**
+	 * Return the root {@link DataSource} by recursively unwrapping
+	 * {@link java.sql.Wrapper},
+	 * {@link org.springframework.jdbc.datasource.DelegatingDataSource delegating}, and
+	 * proxy layers until no further unwrapping is possible.
+	 * @param dataSource the datasource to unwrap
+	 * @return the root {@link DataSource}
+	 * @since 4.1.0
+	 */
+	public static DataSource unwrapRoot(DataSource dataSource) {
+		DataSource unwrapped = safeUnwrap(dataSource);
+		if (unwrapped != null && unwrapped != dataSource) {
+			return unwrapRoot(unwrapped);
+		}
+		if (DELEGATING_DATA_SOURCE_PRESENT) {
+			DataSource targetDataSource = DelegatingDataSourceUnwrapper.getTargetDataSource(dataSource);
+			if (targetDataSource != null) {
+				return unwrapRoot(targetDataSource);
+			}
+		}
+		if (AopUtils.isAopProxy(dataSource)) {
+			Object proxyTarget = AopProxyUtils.getSingletonTarget(dataSource);
+			if (proxyTarget instanceof DataSource proxyDataSource) {
+				return unwrapRoot(proxyDataSource);
+			}
+		}
+		return dataSource;
+	}
+
 	private static <S> @Nullable S safeUnwrap(Wrapper wrapper, Class<S> target) {
 		try {
 			if (target.isInterface() && wrapper.isWrapperFor(target)) {
@@ -101,6 +119,18 @@ public final class DataSourceUnwrapper {
 		}
 		catch (Exception ex) {
 			// Continue
+		}
+		return null;
+	}
+
+	private static @Nullable DataSource safeUnwrap(DataSource dataSource) {
+		try {
+			if (dataSource.isWrapperFor(DataSource.class)) {
+				return dataSource.unwrap(DataSource.class);
+			}
+		}
+		catch (Exception ex) {
+			// continue
 		}
 		return null;
 	}

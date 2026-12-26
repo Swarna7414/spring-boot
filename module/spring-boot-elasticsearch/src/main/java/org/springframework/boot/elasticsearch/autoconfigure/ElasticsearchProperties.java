@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.elasticsearch.autoconfigure;
@@ -29,6 +18,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * Configuration properties for Elasticsearch.
  *
  * @author Andy Wilkinson
+ * @author WooSeung Kim
  * @since 4.0.0
  */
 @ConfigurationProperties("spring.elasticsearch")
@@ -65,9 +55,15 @@ public class ElasticsearchProperties {
 	private Duration socketTimeout = Duration.ofSeconds(30);
 
 	/**
+	 * Response timeout used when communicating with Elasticsearch. When not set, the
+	 * client's default is used.
+	 */
+	private @Nullable Duration responseTimeout;
+
+	/**
 	 * Whether to enable socket keep alive between client and Elasticsearch.
 	 */
-	private boolean socketKeepAlive;
+	private boolean socketKeepAlive = true;
 
 	/**
 	 * Prefix added to the path of every request sent to Elasticsearch.
@@ -122,6 +118,14 @@ public class ElasticsearchProperties {
 
 	public void setSocketTimeout(Duration socketTimeout) {
 		this.socketTimeout = socketTimeout;
+	}
+
+	public @Nullable Duration getResponseTimeout() {
+		return this.responseTimeout;
+	}
+
+	public void setResponseTimeout(@Nullable Duration responseTimeout) {
+		this.responseTimeout = responseTimeout;
 	}
 
 	public boolean isSocketKeepAlive() {
@@ -208,12 +212,25 @@ public class ElasticsearchProperties {
 			 */
 			private @Nullable String bundle;
 
+			/**
+			 * Whether to perform hostname verification.
+			 */
+			private boolean verifyHostname = true;
+
 			public @Nullable String getBundle() {
 				return this.bundle;
 			}
 
 			public void setBundle(@Nullable String bundle) {
 				this.bundle = bundle;
+			}
+
+			public boolean isVerifyHostname() {
+				return this.verifyHostname;
+			}
+
+			public void setVerifyHostname(boolean verifyHostname) {
+				this.verifyHostname = verifyHostname;
 			}
 
 		}

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.logging.structured;
@@ -136,9 +125,9 @@ public class ContextPairs {
 		 * @param <V> the map value type
 		 * @param extractor the extractor used to provide the map
 		 */
-		@SuppressWarnings("NullAway") // Doesn't detect lambda with correct nullability
 		public <V> void addMapEntries(Function<T, Map<String, V>> extractor) {
-			add(extractor.andThen(Map::entrySet), Map.Entry::getKey, Map.Entry::getValue);
+			Function<T, @Nullable Iterable<Map.Entry<String, V>>> elementsExtractor = extractor.andThen(Map::entrySet);
+			add(elementsExtractor, Map.Entry::getKey, Map.Entry::getValue);
 		}
 
 		/**
@@ -193,22 +182,35 @@ public class ContextPairs {
 			LinkedHashMap<String, Object> result = new LinkedHashMap<>();
 			this.addedPairs.forEach((addedPair) -> {
 				addedPair.accept(item, joining((name, value) -> {
-					List<String> nameParts = List.of(name.split("\\."));
+					StringBuilder part = new StringBuilder(name.length());
+					int length = (!name.endsWith(".")) ? name.length() : name.length() - 1;
 					Map<String, Object> destination = result;
-					for (int i = 0; i < nameParts.size() - 1; i++) {
-						Object existing = destination.computeIfAbsent(nameParts.get(i), (key) -> new LinkedHashMap<>());
-						if (!(existing instanceof Map)) {
-							String common = String.join(".", nameParts.subList(0, i + 1));
-							throw new IllegalStateException(
-									"Duplicate nested pairs added under '%s'".formatted(common));
+					for (int i = 0; i < length; i++) {
+						char ch = name.charAt(i);
+						if (i == length - 1) {
+							part.append(ch);
+							Object previous = destination.put(part.toString(), value);
+							assertNotDuplicateNestedPairs(previous == null, name, length);
 						}
-						destination = (Map<String, Object>) existing;
+						else if (ch == '.') {
+							Object current = destination.computeIfAbsent(part.toString(),
+									(key) -> new LinkedHashMap<>());
+							assertNotDuplicateNestedPairs(current instanceof Map, name, i);
+							destination = (Map<String, Object>) current;
+							part.setLength(0);
+						}
+						else {
+							part.append(ch);
+						}
 					}
-					Object previous = destination.put(nameParts.get(nameParts.size() - 1), value);
-					Assert.state(previous == null, () -> "Duplicate nested pairs added under '%s'".formatted(name));
 				}));
 			});
 			result.forEach(pairs);
+		}
+
+		private void assertNotDuplicateNestedPairs(boolean expression, String name, int index) {
+			Assert.state(expression,
+					() -> "Duplicate nested pairs added under '%s'".formatted(name.substring(0, index)));
 		}
 
 		private <V> BiConsumer<String, V> joining(BiConsumer<String, V> pairs) {

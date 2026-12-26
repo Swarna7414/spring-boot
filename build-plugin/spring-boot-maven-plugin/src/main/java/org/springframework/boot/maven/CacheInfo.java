@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.maven;
@@ -19,6 +8,8 @@ package org.springframework.boot.maven;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.boot.buildpack.platform.build.Cache;
+import org.springframework.boot.maven.LocalCacheInfo.BindCacheInfo;
+import org.springframework.boot.maven.LocalCacheInfo.VolumeCacheInfo;
 import org.springframework.util.Assert;
 
 /**
@@ -52,6 +43,13 @@ public class CacheInfo {
 		this.cache = Cache.bind(source);
 	}
 
+	public void setImage(ImageCacheInfo info) {
+		Assert.state(this.cache == null, "Each image building cache can be configured only once");
+		String name = info.getName();
+		Assert.state(name != null, "'name' must not be null");
+		this.cache = Cache.image(name);
+	}
+
 	@Nullable Cache asCache() {
 		return this.cache;
 	}
@@ -68,17 +66,23 @@ public class CacheInfo {
 		return new CacheInfo(Cache.bind(source));
 	}
 
+	static CacheInfo fromImage(ImageCacheInfo cacheInfo) {
+		String name = cacheInfo.getName();
+		Assert.state(name != null, "'name' must not be null");
+		return new CacheInfo(Cache.image(name));
+	}
+
 	/**
-	 * Encapsulates configuration of an image building cache stored in a volume.
+	 * Encapsulates configuration of an image building cache stored in an image.
 	 */
-	public static class VolumeCacheInfo {
+	public static class ImageCacheInfo {
 
 		private @Nullable String name;
 
-		public VolumeCacheInfo() {
+		public ImageCacheInfo() {
 		}
 
-		VolumeCacheInfo(String name) {
+		ImageCacheInfo(String name) {
 			this.name = name;
 		}
 
@@ -88,30 +92,6 @@ public class CacheInfo {
 
 		void setName(@Nullable String name) {
 			this.name = name;
-		}
-
-	}
-
-	/**
-	 * Encapsulates configuration of an image building cache stored in a bind mount.
-	 */
-	public static class BindCacheInfo {
-
-		private @Nullable String source;
-
-		public BindCacheInfo() {
-		}
-
-		BindCacheInfo(String name) {
-			this.source = name;
-		}
-
-		public @Nullable String getSource() {
-			return this.source;
-		}
-
-		void setSource(@Nullable String source) {
-			this.source = source;
 		}
 
 	}

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.devtools.remote.client;
@@ -36,7 +25,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.devtools.autoconfigure.DevToolsProperties;
 import org.springframework.boot.devtools.autoconfigure.DevToolsProperties.Restart;
-import org.springframework.boot.devtools.autoconfigure.OptionalLiveReloadServer;
 import org.springframework.boot.devtools.autoconfigure.RemoteDevToolsProperties;
 import org.springframework.boot.devtools.autoconfigure.RemoteDevToolsProperties.Proxy;
 import org.springframework.boot.devtools.autoconfigure.TriggerFileFilter;
@@ -46,7 +34,6 @@ import org.springframework.boot.devtools.classpath.ClassPathRestartStrategy;
 import org.springframework.boot.devtools.classpath.PatternClassPathRestartStrategy;
 import org.springframework.boot.devtools.filewatch.FileSystemWatcher;
 import org.springframework.boot.devtools.filewatch.FileSystemWatcherFactory;
-import org.springframework.boot.devtools.livereload.LiveReloadServer;
 import org.springframework.boot.devtools.restart.DefaultRestartInitializer;
 import org.springframework.boot.devtools.restart.RestartScope;
 import org.springframework.boot.devtools.restart.Restarter;
@@ -71,6 +58,7 @@ import org.springframework.util.StringUtils;
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(DevToolsProperties.class)
+@SuppressWarnings("removal")
 public class RemoteClientConfiguration implements InitializingBean {
 
 	private static final Log logger = LogFactory.getLog(RemoteClientConfiguration.class);
@@ -152,14 +140,14 @@ public class RemoteClientConfiguration implements InitializingBean {
 		@Bean
 		@RestartScope
 		@ConditionalOnMissingBean
-		LiveReloadServer liveReloadServer() {
-			return new LiveReloadServer(this.properties.getLivereload().getPort(),
-					Restarter.getInstance().getThreadFactory());
+		org.springframework.boot.devtools.livereload.LiveReloadServer liveReloadServer() {
+			return new org.springframework.boot.devtools.livereload.LiveReloadServer(
+					this.properties.getLivereload().getPort(), Restarter.getInstance().getThreadFactory());
 		}
 
 		@Bean
 		ApplicationListener<ClassPathChangedEvent> liveReloadTriggeringClassPathChangedEventListener(
-				OptionalLiveReloadServer optionalLiveReloadServer) {
+				org.springframework.boot.devtools.autoconfigure.OptionalLiveReloadServer optionalLiveReloadServer) {
 			return (event) -> {
 				String url = this.remoteUrl + this.properties.getRemote().getContextPath();
 				this.executor.execute(
@@ -168,8 +156,10 @@ public class RemoteClientConfiguration implements InitializingBean {
 		}
 
 		@Bean
-		OptionalLiveReloadServer optionalLiveReloadServer(ObjectProvider<LiveReloadServer> liveReloadServer) {
-			return new OptionalLiveReloadServer(liveReloadServer.getIfAvailable());
+		org.springframework.boot.devtools.autoconfigure.OptionalLiveReloadServer optionalLiveReloadServer(
+				ObjectProvider<org.springframework.boot.devtools.livereload.LiveReloadServer> liveReloadServer) {
+			return new org.springframework.boot.devtools.autoconfigure.OptionalLiveReloadServer(
+					liveReloadServer.getIfAvailable());
 		}
 
 		final ExecutorService getExecutor() {

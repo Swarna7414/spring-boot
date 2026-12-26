@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.gradle.tasks.bundling;
@@ -29,6 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import org.springframework.boot.buildpack.platform.build.BuildRequest;
 import org.springframework.boot.buildpack.platform.build.BuildpackReference;
+import org.springframework.boot.buildpack.platform.build.Cache;
 import org.springframework.boot.buildpack.platform.build.PullPolicy;
 import org.springframework.boot.buildpack.platform.docker.ImagePlatform;
 import org.springframework.boot.buildpack.platform.docker.type.Binding;
@@ -145,6 +135,25 @@ class BootBuildImageTests {
 	}
 
 	@Test
+	void whenEnvironmentVariablesAreSetOnTheCommandLineTheyAreIncludedInTheRequest() {
+		this.buildImage.getEnvironmentFromCommandLine().add("ALPHA=a");
+		this.buildImage.getEnvironmentFromCommandLine().add("BRAVO=b");
+		assertThat(this.buildImage.createRequest().getEnv()).containsEntry("ALPHA", "a")
+			.containsEntry("BRAVO", "b")
+			.hasSize(2);
+	}
+
+	@Test
+	void environmentVariablesFromTheCommandLineOverrideThoseInTheBuildScript() {
+		this.buildImage.getEnvironment().put("ALPHA", "a");
+		this.buildImage.getEnvironmentFromCommandLine().add("ALPHA=apple");
+		this.buildImage.getEnvironmentFromCommandLine().add("BRAVO=banana");
+		assertThat(this.buildImage.createRequest().getEnv()).containsEntry("ALPHA", "apple")
+			.containsEntry("BRAVO", "banana")
+			.hasSize(2);
+	}
+
+	@Test
 	void whenUsingDefaultConfigurationThenRequestHasVerboseLoggingDisabled() {
 		assertThat(this.buildImage.createRequest().isVerboseLogging()).isFalse();
 	}
@@ -174,7 +183,7 @@ class BootBuildImageTests {
 	@Test
 	void whenNoBuilderIsConfiguredThenRequestHasDefaultBuilder() {
 		BuildRequest request = this.buildImage.createRequest();
-		assertThat(request.getBuilder().getName()).isEqualTo("paketobuildpacks/builder-noble-java-tiny");
+		assertThat(request.getBuilder().getName()).isEqualTo("paketobuildpacks/ubuntu-resolute-builder");
 		assertThat(request.isTrustBuilder()).isTrue();
 	}
 
@@ -336,6 +345,30 @@ class BootBuildImageTests {
 	void whenImagePlatformIsConfiguredThenRequestHasImagePlatform() {
 		this.buildImage.getImagePlatform().set("linux/arm64/v1");
 		assertThat(this.buildImage.createRequest().getImagePlatform()).isEqualTo(ImagePlatform.of("linux/arm64/v1"));
+	}
+
+	@Test
+	void whenBuildWorkspaceIsConfiguredThenRequestHasBuildWorkspace() {
+		this.buildImage.buildWorkspace((cache) -> cache.volume((volume) -> volume.getName().set("workspace-vol")));
+		assertThat(this.buildImage.createRequest().getBuildWorkspace()).isEqualTo(Cache.volume("workspace-vol"));
+	}
+
+	@Test
+	void whenBuildCacheIsConfiguredWithVolumeThenRequestHasBuildCache() {
+		this.buildImage.buildCache((cache) -> cache.volume((volume) -> volume.getName().set("build-vol")));
+		assertThat(this.buildImage.createRequest().getBuildCache()).isEqualTo(Cache.volume("build-vol"));
+	}
+
+	@Test
+	void whenBuildCacheIsConfiguredWithImageThenRequestHasBuildCache() {
+		this.buildImage.buildCache((cache) -> cache.image((image) -> image.getName().set("build-cache-image")));
+		assertThat(this.buildImage.createRequest().getBuildCache()).isEqualTo(Cache.image("build-cache-image"));
+	}
+
+	@Test
+	void whenLaunchCacheIsConfiguredThenRequestHasLaunchCache() {
+		this.buildImage.launchCache((cache) -> cache.bind((bind) -> bind.getSource().set("/tmp/launch")));
+		assertThat(this.buildImage.createRequest().getLaunchCache()).isEqualTo(Cache.bind("/tmp/launch"));
 	}
 
 }

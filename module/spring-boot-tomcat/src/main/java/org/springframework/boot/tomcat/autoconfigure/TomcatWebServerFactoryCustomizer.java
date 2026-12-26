@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.tomcat.autoconfigure;
@@ -25,7 +14,6 @@ import org.apache.catalina.Lifecycle;
 import org.apache.catalina.core.AprLifecycleListener;
 import org.apache.catalina.valves.AccessLogValve;
 import org.apache.catalina.valves.ErrorReportValve;
-import org.apache.catalina.valves.RemoteIpValve;
 import org.apache.coyote.AbstractProtocol;
 import org.apache.coyote.ProtocolHandler;
 import org.apache.coyote.UpgradeProtocol;
@@ -35,11 +23,10 @@ import org.apache.coyote.http2.Http2Protocol;
 import org.springframework.boot.autoconfigure.web.ErrorProperties;
 import org.springframework.boot.autoconfigure.web.ErrorProperties.IncludeAttribute;
 import org.springframework.boot.autoconfigure.web.WebProperties;
-import org.springframework.boot.cloud.CloudPlatform;
 import org.springframework.boot.context.properties.PropertyMapper;
 import org.springframework.boot.tomcat.ConfigurableTomcatWebServerFactory;
+import org.springframework.boot.tomcat.RemoteIp;
 import org.springframework.boot.tomcat.autoconfigure.TomcatServerProperties.Accesslog;
-import org.springframework.boot.tomcat.autoconfigure.TomcatServerProperties.Remoteip;
 import org.springframework.boot.tomcat.autoconfigure.TomcatServerProperties.UseApr;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
@@ -72,8 +59,6 @@ public class TomcatWebServerFactoryCustomizer
 
 	static final int ORDER = 0;
 
-	private final Environment environment;
-
 	private final ServerProperties serverProperties;
 
 	private final TomcatServerProperties tomcatProperties;
@@ -82,7 +67,6 @@ public class TomcatWebServerFactoryCustomizer
 
 	public TomcatWebServerFactoryCustomizer(Environment environment, ServerProperties serverProperties,
 			TomcatServerProperties tomcatProperties, WebProperties webProperties) {
-		this.environment = environment;
 		this.serverProperties = serverProperties;
 		this.tomcatProperties = tomcatProperties;
 		this.webProperties = webProperties;
@@ -94,7 +78,6 @@ public class TomcatWebServerFactoryCustomizer
 	}
 
 	@Override
-	@SuppressWarnings("removal")
 	public void customize(ConfigurableTomcatWebServerFactory factory) {
 		PropertyMapper map = PropertyMapper.get();
 		map.from(this.tomcatProperties::getBasedir).to(factory::setBaseDirectory);
@@ -102,7 +85,7 @@ public class TomcatWebServerFactoryCustomizer
 			.as(Duration::getSeconds)
 			.as(Long::intValue)
 			.to(factory::setBackgroundProcessorDelay);
-		customizeRemoteIpValve(factory);
+		map.from(this.tomcatProperties::getRemoteip).as(this::asRemoteIp).to(factory::setRemoteIp);
 		TomcatServerProperties.Threads threadProperties = this.tomcatProperties.getThreads();
 		map.from(threadProperties::getMax)
 			.when(this::isPositive)
@@ -130,6 +113,8 @@ public class TomcatWebServerFactoryCustomizer
 			.to((maxHttpFormPostSize) -> customizeMaxHttpFormPostSize(factory, maxHttpFormPostSize));
 		map.from(this.tomcatProperties::getMaxParameterCount)
 			.to((maxParameterCount) -> customizeMaxParameterCount(factory, maxParameterCount));
+		map.from(this.tomcatProperties::getMaxLocaleCount)
+			.to((maxLocaleCount) -> customizeMaxLocaleCount(factory, maxLocaleCount));
 		map.from(this.tomcatProperties::getMaxPartHeaderSize)
 			.asInt(DataSize::toBytes)
 			.to((maxPartHeaderSize) -> customizeMaxPartHeaderSize(factory, maxPartHeaderSize));
@@ -169,6 +154,22 @@ public class TomcatWebServerFactoryCustomizer
 		factory.setUseApr(getUseApr(this.tomcatProperties.getUseApr()));
 	}
 
+	private RemoteIp asRemoteIp(TomcatServerProperties.Remoteip properties) {
+		RemoteIp.Header header = new RemoteIp.Header(properties.getHostHeader(), properties.getPortHeader(),
+				properties.getRemoteIpHeader(), properties.getProtocolHeader(),
+				properties.getProtocolHeaderHttpsValue());
+		RemoteIp.Proxies proxies = new RemoteIp.Proxies(properties.getInternalProxies(),
+				properties.getTrustedProxies());
+		RemoteIp.Usage usage = RemoteIp.Usage.FOR_FORWARDED_REQUEST_HEADERS;
+		if (StringUtils.hasText(properties.getProtocolHeader())
+				|| StringUtils.hasText(properties.getRemoteIpHeader())) {
+			// For back-compatibility the valve is always enabled if the
+			// protocol-header or remote-ip-header values are set
+			usage = RemoteIp.Usage.ALWAYS;
+		}
+		return new RemoteIp(header, proxies, usage);
+	}
+
 	private boolean getUseApr(UseApr useApr) {
 		return switch (useApr) {
 			case ALWAYS -> {
@@ -191,29 +192,24 @@ public class TomcatWebServerFactoryCustomizer
 		return value > 0;
 	}
 
-	@SuppressWarnings("rawtypes")
 	private void customizeMaxThreads(ConfigurableTomcatWebServerFactory factory, int maxThreads) {
-		customizeHandler(factory, maxThreads, AbstractProtocol.class, AbstractProtocol::setMaxThreads);
+		customizeHandler(factory, maxThreads, AbstractProtocol.class, AbstractProtocol<?>::setMaxThreads);
 	}
 
-	@SuppressWarnings("rawtypes")
 	private void customizeMinThreads(ConfigurableTomcatWebServerFactory factory, int minSpareThreads) {
-		customizeHandler(factory, minSpareThreads, AbstractProtocol.class, AbstractProtocol::setMinSpareThreads);
+		customizeHandler(factory, minSpareThreads, AbstractProtocol.class, AbstractProtocol<?>::setMinSpareThreads);
 	}
 
-	@SuppressWarnings("rawtypes")
 	private void customizeMaxQueueCapacity(ConfigurableTomcatWebServerFactory factory, int maxQueueCapacity) {
-		customizeHandler(factory, maxQueueCapacity, AbstractProtocol.class, AbstractProtocol::setMaxQueueSize);
+		customizeHandler(factory, maxQueueCapacity, AbstractProtocol.class, AbstractProtocol<?>::setMaxQueueSize);
 	}
 
-	@SuppressWarnings("rawtypes")
 	private void customizeAcceptCount(ConfigurableTomcatWebServerFactory factory, int acceptCount) {
-		customizeHandler(factory, acceptCount, AbstractProtocol.class, AbstractProtocol::setAcceptCount);
+		customizeHandler(factory, acceptCount, AbstractProtocol.class, AbstractProtocol<?>::setAcceptCount);
 	}
 
-	@SuppressWarnings("rawtypes")
 	private void customizeProcessorCache(ConfigurableTomcatWebServerFactory factory, int processorCache) {
-		customizeHandler(factory, processorCache, AbstractProtocol.class, AbstractProtocol::setProcessorCache);
+		customizeHandler(factory, processorCache, AbstractProtocol.class, AbstractProtocol<?>::setProcessorCache);
 	}
 
 	private void customizeKeepAliveTimeout(ConfigurableTomcatWebServerFactory factory, Duration keepAliveTimeout) {
@@ -230,21 +226,18 @@ public class TomcatWebServerFactoryCustomizer
 		});
 	}
 
-	@SuppressWarnings("rawtypes")
 	private void customizeMaxKeepAliveRequests(ConfigurableTomcatWebServerFactory factory, int maxKeepAliveRequests) {
 		customizeHandler(factory, maxKeepAliveRequests, AbstractHttp11Protocol.class,
-				AbstractHttp11Protocol::setMaxKeepAliveRequests);
+				AbstractHttp11Protocol<?>::setMaxKeepAliveRequests);
 	}
 
-	@SuppressWarnings("rawtypes")
 	private void customizeMaxConnections(ConfigurableTomcatWebServerFactory factory, int maxConnections) {
-		customizeHandler(factory, maxConnections, AbstractProtocol.class, AbstractProtocol::setMaxConnections);
+		customizeHandler(factory, maxConnections, AbstractProtocol.class, AbstractProtocol<?>::setMaxConnections);
 	}
 
-	@SuppressWarnings("rawtypes")
 	private void customizeConnectionTimeout(ConfigurableTomcatWebServerFactory factory, Duration connectionTimeout) {
 		customizeHandler(factory, (int) connectionTimeout.toMillis(), AbstractProtocol.class,
-				AbstractProtocol::setConnectionTimeout);
+				AbstractProtocol<?>::setConnectionTimeout);
 	}
 
 	private void customizeRelaxedPathChars(ConfigurableTomcatWebServerFactory factory, String relaxedChars) {
@@ -259,68 +252,28 @@ public class TomcatWebServerFactoryCustomizer
 		return content.stream().map(String::valueOf).collect(Collectors.joining());
 	}
 
-	private void customizeRemoteIpValve(ConfigurableTomcatWebServerFactory factory) {
-		Remoteip remoteIpProperties = this.tomcatProperties.getRemoteip();
-		String protocolHeader = remoteIpProperties.getProtocolHeader();
-		String remoteIpHeader = remoteIpProperties.getRemoteIpHeader();
-		// For back compatibility the valve is also enabled if protocol-header is set
-		if (StringUtils.hasText(protocolHeader) || StringUtils.hasText(remoteIpHeader)
-				|| getOrDeduceUseForwardHeaders()) {
-			RemoteIpValve valve = new RemoteIpValve();
-			valve.setProtocolHeader(StringUtils.hasLength(protocolHeader) ? protocolHeader : "X-Forwarded-Proto");
-			if (StringUtils.hasLength(remoteIpHeader)) {
-				valve.setRemoteIpHeader(remoteIpHeader);
-			}
-			valve.setTrustedProxies(remoteIpProperties.getTrustedProxies());
-			// The internal proxies default to a list of "safe" internal IP addresses
-			valve.setInternalProxies(remoteIpProperties.getInternalProxies());
-			try {
-				valve.setHostHeader(remoteIpProperties.getHostHeader());
-			}
-			catch (NoSuchMethodError ex) {
-				// Avoid failure with war deployments to Tomcat 8.5 before 8.5.44 and
-				// Tomcat 9 before 9.0.23
-			}
-			valve.setPortHeader(remoteIpProperties.getPortHeader());
-			valve.setProtocolHeaderHttpsValue(remoteIpProperties.getProtocolHeaderHttpsValue());
-			// ... so it's safe to add this valve by default.
-			factory.addEngineValves(valve);
-		}
-	}
-
-	private boolean getOrDeduceUseForwardHeaders() {
-		if (this.serverProperties.getForwardHeadersStrategy() == null) {
-			CloudPlatform platform = CloudPlatform.getActive(this.environment);
-			return platform != null && platform.isUsingForwardHeaders();
-		}
-		return this.serverProperties.getForwardHeadersStrategy() == ServerProperties.ForwardHeadersStrategy.NATIVE;
-	}
-
-	@SuppressWarnings("rawtypes")
 	private void customizeMaxHttpRequestHeaderSize(ConfigurableTomcatWebServerFactory factory,
 			int maxHttpRequestHeaderSize) {
 		customizeHandler(factory, maxHttpRequestHeaderSize, AbstractHttp11Protocol.class,
-				AbstractHttp11Protocol::setMaxHttpRequestHeaderSize);
+				AbstractHttp11Protocol<?>::setMaxHttpRequestHeaderSize);
 	}
 
-	@SuppressWarnings("rawtypes")
 	private void customizeMaxHttpResponseHeaderSize(ConfigurableTomcatWebServerFactory factory,
 			int maxHttpResponseHeaderSize) {
 		customizeHandler(factory, maxHttpResponseHeaderSize, AbstractHttp11Protocol.class,
-				AbstractHttp11Protocol::setMaxHttpResponseHeaderSize);
+				AbstractHttp11Protocol<?>::setMaxHttpResponseHeaderSize);
 	}
 
-	@SuppressWarnings("rawtypes")
 	private void customizeMaxSwallowSize(ConfigurableTomcatWebServerFactory factory, int maxSwallowSize) {
 		customizeHandler(factory, maxSwallowSize, AbstractHttp11Protocol.class,
-				AbstractHttp11Protocol::setMaxSwallowSize);
+				AbstractHttp11Protocol<?>::setMaxSwallowSize);
 	}
 
 	private <T extends ProtocolHandler> void customizeHandler(ConfigurableTomcatWebServerFactory factory, int value,
 			Class<T> type, ObjIntConsumer<T> consumer) {
 		factory.addConnectorCustomizers((connector) -> {
 			ProtocolHandler handler = connector.getProtocolHandler();
-			if (type.isAssignableFrom(handler.getClass())) {
+			if (type.isInstance(handler)) {
 				consumer.accept(type.cast(handler), value);
 			}
 		});
@@ -332,6 +285,17 @@ public class TomcatWebServerFactoryCustomizer
 
 	private void customizeMaxParameterCount(ConfigurableTomcatWebServerFactory factory, int maxParameterCount) {
 		factory.addConnectorCustomizers((connector) -> connector.setMaxParameterCount(maxParameterCount));
+	}
+
+	private void customizeMaxLocaleCount(ConfigurableTomcatWebServerFactory factory, int maxLocaleCount) {
+		factory.addConnectorCustomizers((connector) -> {
+			try {
+				connector.setMaxLocaleCount(maxLocaleCount);
+			}
+			catch (NoSuchMethodError ex) {
+				// Tomcat < 11.0.27
+			}
+		});
 	}
 
 	private void customizeMaxPartCount(ConfigurableTomcatWebServerFactory factory, int maxPartCount) {

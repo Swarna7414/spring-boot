@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.resttestclient;
@@ -41,9 +30,9 @@ import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.boot.http.client.HttpComponentsClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.HttpComponentsHttpClientBuilder.TlsSocketStrategyFactory;
+import org.springframework.boot.http.client.HttpCookieHandling;
 import org.springframework.boot.http.client.HttpRedirects;
 import org.springframework.boot.restclient.RestTemplateBuilder;
-import org.springframework.boot.restclient.RootUriTemplateHandler;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.ssl.SslBundle;
 import org.springframework.core.ParameterizedTypeReference;
@@ -70,8 +59,7 @@ import org.springframework.web.util.UriTemplateHandler;
  * status code}.
  * <p>
  * A {@code TestRestTemplate} can optionally carry Basic authentication headers. If Apache
- * Http Client 4.3.2 or better is available (recommended) it will be used as the client,
- * and by default configured to ignore cookies.
+ * Http Client 4.3.2 or better is available (recommended) it will be used as the client.
  * <p>
  * Note: To prevent injection problems this class intentionally does not extend
  * {@link RestTemplate}. If you need access to the underlying {@link RestTemplate} use
@@ -91,7 +79,11 @@ import org.springframework.web.util.UriTemplateHandler;
  * @author Dmytro Nosan
  * @author Yanming Zhou
  * @since 4.0.0
+ * @deprecated since 4.2.0 for removal in 4.4.0 in favor of
+ * {@link org.springframework.test.web.servlet.client.RestTestClient}
  */
+@Deprecated(since = "4.2.0", forRemoval = true)
+@SuppressWarnings("removal")
 public class TestRestTemplate {
 
 	private final RestTemplateBuilder builder;
@@ -161,10 +153,12 @@ public class TestRestTemplate {
 		return builder;
 	}
 
+	@SuppressWarnings("deprecation")
 	private static HttpComponentsClientHttpRequestFactoryBuilder applyHttpClientOptions(
 			HttpComponentsClientHttpRequestFactoryBuilder builder, HttpClientOption[] httpClientOptions) {
-		builder = builder.withDefaultRequestConfigCustomizer(
-				new CookieSpecCustomizer(HttpClientOption.ENABLE_COOKIES.isPresent(httpClientOptions)));
+		if (HttpClientOption.ENABLE_COOKIES.isPresent(httpClientOptions)) {
+			builder = builder.withDefaultRequestConfigCustomizer(new CookieSpecCustomizer(true));
+		}
 		if (HttpClientOption.SSL.isPresent(httpClientOptions)) {
 			builder = builder.withTlsSocketStrategyFactory(new SelfSignedTlsSocketStrategyFactory());
 		}
@@ -184,13 +178,14 @@ public class TestRestTemplate {
 	}
 
 	/**
-	 * Returns the root URI applied by {@link RestTemplateBuilder#rootUri(String)} or
+	 * Returns the root URI applied by {@link RestTemplateBuilder#baseUri(String)} or
 	 * {@code ""} if the root URI has not been applied.
 	 * @return the root URI
 	 */
+	@SuppressWarnings("removal")
 	public @Nullable String getRootUri() {
 		UriTemplateHandler uriTemplateHandler = this.restTemplate.getUriTemplateHandler();
-		if (uriTemplateHandler instanceof RootUriTemplateHandler rootHandler) {
+		if (uriTemplateHandler instanceof org.springframework.boot.restclient.RootUriTemplateHandler rootHandler) {
 			return rootHandler.getRootUri();
 		}
 		return uriTemplateHandler.expand("").toString();
@@ -243,7 +238,7 @@ public class TestRestTemplate {
 
 	/**
 	 * Retrieve an entity by doing a GET on the specified URL. The response is converted
-	 * and stored in an {@link ResponseEntity}.
+	 * and stored in a {@link ResponseEntity}.
 	 * <p>
 	 * URI Template variables are expanded using the given URI variables, if any.
 	 * @param url the URL
@@ -260,7 +255,7 @@ public class TestRestTemplate {
 
 	/**
 	 * Retrieve a representation by doing a GET on the URI template. The response is
-	 * converted and stored in an {@link ResponseEntity}.
+	 * converted and stored in a {@link ResponseEntity}.
 	 * <p>
 	 * URI Template variables are expanded using the given map.
 	 * @param url the URL
@@ -276,7 +271,7 @@ public class TestRestTemplate {
 
 	/**
 	 * Retrieve a representation by doing a GET on the URL . The response is converted and
-	 * stored in an {@link ResponseEntity}.
+	 * stored in a {@link ResponseEntity}.
 	 * @param url the URL
 	 * @param responseType the type of the return value
 	 * @param <T> the type of the return value
@@ -976,6 +971,19 @@ public class TestRestTemplate {
 
 	/**
 	 * Creates a new {@code TestRestTemplate} with the same configuration as this one,
+	 * except that it will apply the given {@link HttpCookieHandling}. The request factory
+	 * used is a new instance of the underlying {@link RestTemplate}'s request factory
+	 * type (when possible).
+	 * @param cookieHandling the new cookie handling
+	 * @return the new template
+	 * @since 4.1.0
+	 */
+	public TestRestTemplate withCookieHandling(HttpCookieHandling cookieHandling) {
+		return withClientSettings((settings) -> settings.withCookieHandling(cookieHandling));
+	}
+
+	/**
+	 * Creates a new {@code TestRestTemplate} with the same configuration as this one,
 	 * except that it will apply the given {@link HttpClientSettings}. The request factory
 	 * used is a new instance of the underlying {@link RestTemplate}'s request factory
 	 * type (when possible).
@@ -1036,7 +1044,10 @@ public class TestRestTemplate {
 
 		/**
 		 * Enable cookies.
+		 * @deprecated since 4.1.0 for removal in 4.3.0 in favor of
+		 * {@link TestRestTemplate#withCookieHandling(HttpCookieHandling)}
 		 */
+		@Deprecated(since = "4.1.0", forRemoval = true)
 		ENABLE_COOKIES,
 
 		/**

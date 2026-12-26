@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.kafka.autoconfigure;
@@ -24,6 +13,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnThreading;
+import org.springframework.boot.kafka.autoconfigure.KafkaProperties.SimpleAdmin;
 import org.springframework.boot.thread.Threading;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -34,6 +24,7 @@ import org.springframework.kafka.config.ContainerCustomizer;
 import org.springframework.kafka.config.KafkaListenerConfigUtils;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
+import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.AfterRollbackProcessor;
 import org.springframework.kafka.listener.BatchInterceptor;
@@ -46,6 +37,7 @@ import org.springframework.kafka.listener.adapter.RecordFilterStrategy;
 import org.springframework.kafka.support.converter.BatchMessageConverter;
 import org.springframework.kafka.support.converter.BatchMessagingMessageConverter;
 import org.springframework.kafka.support.converter.RecordMessageConverter;
+import org.springframework.kafka.support.micrometer.KafkaListenerObservationConvention;
 import org.springframework.kafka.transaction.KafkaAwareTransactionManager;
 
 /**
@@ -68,6 +60,8 @@ class KafkaAnnotationDrivenConfiguration {
 
 	private final @Nullable RecordFilterStrategy<Object, Object> recordFilterStrategy;
 
+	private final KafkaConnectionDetails kafkaConnectionDetails;
+
 	private final BatchMessageConverter batchMessageConverter;
 
 	private final @Nullable KafkaTemplate<Object, Object> kafkaTemplate;
@@ -86,10 +80,12 @@ class KafkaAnnotationDrivenConfiguration {
 
 	private final @Nullable Function<MessageListenerContainer, String> threadNameSupplier;
 
+	private final @Nullable KafkaListenerObservationConvention observationConvention;
+
 	KafkaAnnotationDrivenConfiguration(KafkaProperties properties,
 			ObjectProvider<RecordMessageConverter> recordMessageConverter,
 			ObjectProvider<RecordFilterStrategy<Object, Object>> recordFilterStrategy,
-			ObjectProvider<BatchMessageConverter> batchMessageConverter,
+			KafkaConnectionDetails kafkaConnectionDetails, ObjectProvider<BatchMessageConverter> batchMessageConverter,
 			ObjectProvider<KafkaTemplate<Object, Object>> kafkaTemplate,
 			ObjectProvider<KafkaAwareTransactionManager<Object, Object>> kafkaTransactionManager,
 			ObjectProvider<ConsumerAwareRebalanceListener> rebalanceListener,
@@ -97,12 +93,14 @@ class KafkaAnnotationDrivenConfiguration {
 			ObjectProvider<AfterRollbackProcessor<Object, Object>> afterRollbackProcessor,
 			ObjectProvider<RecordInterceptor<Object, Object>> recordInterceptor,
 			ObjectProvider<BatchInterceptor<Object, Object>> batchInterceptor,
-			ObjectProvider<Function<MessageListenerContainer, String>> threadNameSupplier) {
+			ObjectProvider<Function<MessageListenerContainer, String>> threadNameSupplier,
+			ObjectProvider<KafkaListenerObservationConvention> observationConvention) {
 		this.properties = properties;
 		this.recordMessageConverter = recordMessageConverter.getIfUnique();
 		this.recordFilterStrategy = recordFilterStrategy.getIfUnique();
 		this.batchMessageConverter = batchMessageConverter
 			.getIfUnique(() -> new BatchMessagingMessageConverter(this.recordMessageConverter));
+		this.kafkaConnectionDetails = kafkaConnectionDetails;
 		this.kafkaTemplate = kafkaTemplate.getIfUnique();
 		this.transactionManager = kafkaTransactionManager.getIfUnique();
 		this.rebalanceListener = rebalanceListener.getIfUnique();
@@ -111,6 +109,7 @@ class KafkaAnnotationDrivenConfiguration {
 		this.recordInterceptor = recordInterceptor.getIfUnique();
 		this.batchInterceptor = batchInterceptor.getIfUnique();
 		this.threadNameSupplier = threadNameSupplier.getIfUnique();
+		this.observationConvention = observationConvention.getIfUnique();
 	}
 
 	@Bean
@@ -134,6 +133,7 @@ class KafkaAnnotationDrivenConfiguration {
 	private ConcurrentKafkaListenerContainerFactoryConfigurer configurer() {
 		ConcurrentKafkaListenerContainerFactoryConfigurer configurer = new ConcurrentKafkaListenerContainerFactoryConfigurer();
 		configurer.setKafkaProperties(this.properties);
+		configurer.setKafkaAdmin(createKafkaAdmin());
 		configurer.setBatchMessageConverter(this.batchMessageConverter);
 		configurer.setRecordMessageConverter(this.recordMessageConverter);
 		configurer.setRecordFilterStrategy(this.recordFilterStrategy);
@@ -145,7 +145,14 @@ class KafkaAnnotationDrivenConfiguration {
 		configurer.setRecordInterceptor(this.recordInterceptor);
 		configurer.setBatchInterceptor(this.batchInterceptor);
 		configurer.setThreadNameSupplier(this.threadNameSupplier);
+		configurer.setObservationConvention(this.observationConvention);
 		return configurer;
+	}
+
+	private @Nullable KafkaAdmin createKafkaAdmin() {
+		SimpleAdmin adminProperties = this.properties.getListener().getAdmin();
+		return (adminProperties != null)
+				? new KafkaAdminBuilder(this.properties, this.kafkaConnectionDetails).build(adminProperties) : null;
 	}
 
 	@Bean
@@ -155,8 +162,8 @@ class KafkaAnnotationDrivenConfiguration {
 			ObjectProvider<ConsumerFactory<Object, Object>> kafkaConsumerFactory,
 			ObjectProvider<ContainerCustomizer<Object, Object, ConcurrentMessageListenerContainer<Object, Object>>> kafkaContainerCustomizer) {
 		ConcurrentKafkaListenerContainerFactory<Object, Object> factory = new ConcurrentKafkaListenerContainerFactory<>();
-		configurer.configure(factory, kafkaConsumerFactory
-			.getIfAvailable(() -> new DefaultKafkaConsumerFactory<>(this.properties.buildConsumerProperties())));
+		configurer.configure(factory, kafkaConsumerFactory.getIfAvailable(
+				() -> new DefaultKafkaConsumerFactory<>(KafkaConfigBuilder.of(this.properties).consumer().build())));
 		kafkaContainerCustomizer.ifAvailable(factory::setContainerCustomizer);
 		return factory;
 	}

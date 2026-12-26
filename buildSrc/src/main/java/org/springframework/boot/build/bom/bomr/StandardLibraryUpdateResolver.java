@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build.bom.bomr;
@@ -97,7 +86,7 @@ class StandardLibraryUpdateResolver implements LibraryUpdateResolver {
 			Set<String> alignedVersions = versionAlignment.resolve();
 			if (alignedVersions != null && alignedVersions.size() == 1) {
 				DependencyVersion alignedVersion = DependencyVersion.parse(alignedVersions.iterator().next());
-				if (!alignedVersion.equals(library.getVersion().getVersion())) {
+				if (!alignedVersion.equals(library.getVersion())) {
 					return new VersionOption.AlignedVersionOption(alignedVersion, versionAlignment);
 				}
 			}
@@ -110,15 +99,13 @@ class StandardLibraryUpdateResolver implements LibraryUpdateResolver {
 		for (Group group : library.getGroups()) {
 			for (Module module : group.getModules()) {
 				moduleVersions.put(group.getId() + ":" + module.getName(),
-						getLaterVersionsForModule(group.getId(), module.getName(), library));
+						getVersionsForModule(group.getId(), module.getName(), library));
 			}
 			for (ImportedBom bom : group.getBoms()) {
-				moduleVersions.put(group.getId() + ":" + bom,
-						getLaterVersionsForModule(group.getId(), bom.name(), library));
+				moduleVersions.put(group.getId() + ":" + bom, getVersionsForModule(group.getId(), bom.name(), library));
 			}
 			for (String plugin : group.getPlugins()) {
-				moduleVersions.put(group.getId() + ":" + plugin,
-						getLaterVersionsForModule(group.getId(), plugin, library));
+				moduleVersions.put(group.getId() + ":" + plugin, getVersionsForModule(group.getId(), plugin, library));
 			}
 		}
 		List<VersionOption> versionOptions = new ArrayList<>();
@@ -146,8 +133,8 @@ class StandardLibraryUpdateResolver implements LibraryUpdateResolver {
 		return missingModules;
 	}
 
-	private SortedSet<DependencyVersion> getLaterVersionsForModule(String groupId, String artifactId, Library library) {
-		return this.versionResolver.resolveVersions(groupId, artifactId);
+	private SortedSet<DependencyVersion> getVersionsForModule(String groupId, String artifactId, Library library) {
+		return this.versionResolver.resolveVersions(groupId, artifactId, library);
 	}
 
 }

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.metrics.autoconfigure.export.dynatrace;
@@ -21,6 +10,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.DeprecatedConfigurationProperty;
 import org.springframework.boot.micrometer.metrics.autoconfigure.export.properties.StepRegistryProperties;
 
 /**
@@ -34,6 +24,7 @@ import org.springframework.boot.micrometer.metrics.autoconfigure.export.properti
 @ConfigurationProperties("management.dynatrace.metrics.export")
 public class DynatraceProperties extends StepRegistryProperties {
 
+	@Deprecated(since = "4.1.0", forRemoval = true)
 	private final V1 v1 = new V1();
 
 	private final V2 v2 = new V2();
@@ -65,6 +56,7 @@ public class DynatraceProperties extends StepRegistryProperties {
 		this.uri = uri;
 	}
 
+	@Deprecated(since = "4.1.0", forRemoval = true)
 	public V1 getV1() {
 		return this.v1;
 	}
@@ -73,6 +65,7 @@ public class DynatraceProperties extends StepRegistryProperties {
 		return this.v2;
 	}
 
+	@Deprecated(since = "4.1.0", forRemoval = true)
 	public static class V1 {
 
 		/**
@@ -92,6 +85,8 @@ public class DynatraceProperties extends StepRegistryProperties {
 		 */
 		private String technologyType = "java";
 
+		@DeprecatedConfigurationProperty(reason = "Dynatrace V1 API is deprecated, use the V2 API instead.",
+				since = "4.1.0")
 		public @Nullable String getDeviceId() {
 			return this.deviceId;
 		}
@@ -100,6 +95,8 @@ public class DynatraceProperties extends StepRegistryProperties {
 			this.deviceId = deviceId;
 		}
 
+		@DeprecatedConfigurationProperty(reason = "Dynatrace V1 API is deprecated, use the V2 API instead.",
+				since = "4.1.0")
 		public @Nullable String getGroup() {
 			return this.group;
 		}
@@ -108,6 +105,8 @@ public class DynatraceProperties extends StepRegistryProperties {
 			this.group = group;
 		}
 
+		@DeprecatedConfigurationProperty(reason = "Dynatrace V1 API is deprecated, use the V2 API instead.",
+				since = "4.1.0")
 		public String getTechnologyType() {
 			return this.technologyType;
 		}

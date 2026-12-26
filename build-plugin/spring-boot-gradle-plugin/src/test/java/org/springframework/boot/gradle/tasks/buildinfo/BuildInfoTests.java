@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.gradle.tasks.buildinfo;
@@ -43,7 +32,6 @@ import static org.assertj.core.api.Assertions.assertThatException;
 class BuildInfoTests {
 
 	@TempDir
-	@SuppressWarnings("NullAway.Init")
 	File temp;
 
 	@Test
@@ -171,6 +159,17 @@ class BuildInfoTests {
 			.withMessage("Cannot add an entry with a null value to a property of type Map.");
 	}
 
+	@Test
+	void filenameCanBeCustomized() {
+		Project project = createProject("test");
+		BuildInfo task = createTask(project);
+		task.getFilename().set("custom-location-build-info.properties");
+		task.generateBuildProperties();
+		assertThat(new File(project.getLayout().getBuildDirectory().dir("testBuildInfo").get().getAsFile(),
+				"custom-location-build-info.properties"))
+			.exists();
+	}
+
 	private Project createProject(String projectName) {
 		File projectDir = new File(this.temp, projectName);
 		return GradleProjectBuilder.builder().withProjectDir(projectDir).withName(projectName).build();
@@ -182,7 +181,8 @@ class BuildInfoTests {
 
 	private Properties buildInfoProperties(BuildInfo task) {
 		task.generateBuildProperties();
-		return buildInfoProperties(new File(task.getDestinationDir().get().getAsFile(), "build-info.properties"));
+		return buildInfoProperties(
+				new File(task.getDestinationDir().get().getAsFile(), "META-INF/build-info.properties"));
 	}
 
 	private Properties buildInfoProperties(File file) {

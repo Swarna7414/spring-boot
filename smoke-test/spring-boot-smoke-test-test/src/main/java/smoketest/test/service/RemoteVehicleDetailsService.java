@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package smoketest.test.service;
@@ -20,12 +9,11 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import smoketest.test.domain.VehicleIdentificationNumber;
 
-import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.Assert;
 import org.springframework.web.client.HttpStatusCodeException;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
 
 /**
  * {@link VehicleDetailsService} backed by a remote REST service.
@@ -37,10 +25,10 @@ public class RemoteVehicleDetailsService implements VehicleDetailsService {
 
 	private static final Log logger = LogFactory.getLog(RemoteVehicleDetailsService.class);
 
-	private final RestTemplate restTemplate;
+	private final RestClient restClient;
 
-	public RemoteVehicleDetailsService(ServiceProperties properties, RestTemplateBuilder restTemplateBuilder) {
-		this.restTemplate = restTemplateBuilder.rootUri(properties.getVehicleServiceRootUrl()).build();
+	public RemoteVehicleDetailsService(ServiceProperties properties, RestClient.Builder restTemplateBuilder) {
+		this.restClient = restTemplateBuilder.baseUrl(properties.getVehicleServiceRootUrl()).build();
 	}
 
 	@Override
@@ -49,8 +37,10 @@ public class RemoteVehicleDetailsService implements VehicleDetailsService {
 		Assert.notNull(vin, "'vin' must not be null");
 		logger.debug("Retrieving vehicle data for: " + vin);
 		try {
-			VehicleDetails response = this.restTemplate.getForObject("/vehicle/{vin}/details", VehicleDetails.class,
-					vin);
+			VehicleDetails response = this.restClient.get()
+				.uri("/vehicle/{vin}/details", vin)
+				.retrieve()
+				.body(VehicleDetails.class);
 			Assert.state(response != null, "'response' must not be null");
 			return response;
 		}

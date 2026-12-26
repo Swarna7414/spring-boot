@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.data.rest.autoconfigure;
@@ -91,7 +80,7 @@ class DataRestAutoConfigurationTests {
 				"spring.data.rest.sort-param-name:_sort", "spring.data.rest.detection-strategy=visibility",
 				"spring.data.rest.default-media-type:application/my-json",
 				"spring.data.rest.return-body-on-create:false", "spring.data.rest.return-body-on-update:false",
-				"spring.data.rest.enable-enum-translation:true");
+				"spring.data.rest.return-body-on-delete:false", "spring.data.rest.enable-enum-translation:true");
 		assertThat(getContext().getBean(RepositoryRestMvcConfiguration.class)).isNotNull();
 		RepositoryRestConfiguration bean = getContext().getBean(RepositoryRestConfiguration.class);
 		assertThat(bean.getDefaultPageSize()).isEqualTo(42);
@@ -108,6 +97,7 @@ class DataRestAutoConfigurationTests {
 	private void assertReturnBody(RepositoryRestConfiguration bean) {
 		assertThat(bean.returnBodyOnCreate(null)).isFalse();
 		assertThat(bean.returnBodyOnUpdate(null)).isFalse();
+		assertThat(bean.returnBodyOnDelete(null)).isFalse();
 	}
 
 	@Test

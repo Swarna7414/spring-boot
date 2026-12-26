@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.docker.compose.service.connection.test;
@@ -60,18 +49,31 @@ class DockerComposeTestExtension implements BeforeTestExecutionCallback, AfterTe
 
 	@Override
 	public void beforeTestExecution(ExtensionContext context) throws Exception {
+		Path logFile = Files.createTempFile("docker-compose-test", ".log");
 		Store store = context.getStore(NAMESPACE);
 		Path workspace = Files.createTempDirectory("DockerComposeTestExtension-");
 		store.put(STORE_KEY_WORKSPACE, workspace);
 		try {
 			Path composeFile = prepareComposeFile(workspace, context);
 			copyAdditionalResources(workspace, context);
-			SpringApplication application = prepareApplication(composeFile);
+			SpringApplication application = prepareApplication(composeFile, logFile);
 			store.put(STORE_KEY_APPLICATION_CONTEXT, application.run());
 		}
 		catch (Exception ex) {
 			cleanUp(context);
-			throw ex;
+			throw new DockerComposeApplicationRunException(readLogs(logFile));
+		}
+		finally {
+			Files.delete(logFile);
+		}
+	}
+
+	private String readLogs(Path logFile) {
+		try {
+			return Files.readString(logFile);
+		}
+		catch (IOException ex) {
+			return "Unavailable: " + ex.getMessage();
 		}
 	}
 
@@ -115,12 +117,15 @@ class DockerComposeTestExtension implements BeforeTestExecutionCallback, AfterTe
 		}
 	}
 
-	private SpringApplication prepareApplication(Path composeFile) {
+	private SpringApplication prepareApplication(Path composeFile, Path logFile) {
 		SpringApplication application = new SpringApplication(Config.class);
 		Map<String, Object> properties = new LinkedHashMap<>();
 		properties.put("spring.docker.compose.skip.in-tests", "false");
 		properties.put("spring.docker.compose.file", composeFile);
 		properties.put("spring.docker.compose.stop.command", "down");
+		properties.put("spring.docker.compose.start.arguments[0]", "--wait-timeout");
+		properties.put("spring.docker.compose.start.arguments[1]", "120");
+		properties.put("logging.file.name", logFile.toString());
 		application.setDefaultProperties(properties);
 		return application;
 	}
@@ -165,6 +170,14 @@ class DockerComposeTestExtension implements BeforeTestExecutionCallback, AfterTe
 
 	@Configuration(proxyBeanMethods = false)
 	static class Config {
+
+	}
+
+	static class DockerComposeApplicationRunException extends RuntimeException {
+
+		DockerComposeApplicationRunException(String logs) {
+			super("Docker Compose failed. Application logs:%n%n%s".formatted(logs));
+		}
 
 	}
 

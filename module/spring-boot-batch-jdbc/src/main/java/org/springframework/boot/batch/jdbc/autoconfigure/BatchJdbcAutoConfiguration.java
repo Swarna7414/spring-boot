@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.batch.jdbc.autoconfigure;
@@ -25,9 +14,9 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.batch.core.configuration.annotation.EnableBatchProcessing;
 import org.springframework.batch.core.configuration.support.DefaultBatchConfiguration;
 import org.springframework.batch.core.configuration.support.JdbcDefaultBatchConfiguration;
-import org.springframework.batch.core.converter.JobParametersConverter;
 import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.batch.core.repository.ExecutionContextSerializer;
+import org.springframework.batch.infrastructure.support.DatabaseType;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -51,6 +40,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.convert.support.ConfigurableConversionService;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.jdbc.datasource.init.DatabasePopulator;
+import org.springframework.jdbc.support.MetaDataAccessException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Isolation;
 
@@ -91,23 +81,19 @@ public final class BatchJdbcAutoConfiguration {
 
 		private final @Nullable ExecutionContextSerializer executionContextSerializer;
 
-		private final @Nullable JobParametersConverter jobParametersConverter;
-
 		SpringBootBatchJdbcConfiguration(DataSource dataSource,
 				@BatchDataSource ObjectProvider<DataSource> batchDataSource,
 				PlatformTransactionManager transactionManager,
 				@BatchTransactionManager ObjectProvider<PlatformTransactionManager> batchTransactionManager,
 				@BatchTaskExecutor ObjectProvider<TaskExecutor> batchTaskExecutor, BatchJdbcProperties properties,
 				ObjectProvider<BatchConversionServiceCustomizer> batchConversionServiceCustomizers,
-				ObjectProvider<ExecutionContextSerializer> executionContextSerializer,
-				ObjectProvider<JobParametersConverter> jobParametersConverter) {
+				ObjectProvider<ExecutionContextSerializer> executionContextSerializer) {
 			this.dataSource = batchDataSource.getIfAvailable(() -> dataSource);
 			this.transactionManager = batchTransactionManager.getIfAvailable(() -> transactionManager);
 			this.taskExecutor = batchTaskExecutor.getIfAvailable();
 			this.properties = properties;
 			this.batchConversionServiceCustomizers = batchConversionServiceCustomizers.orderedStream().toList();
 			this.executionContextSerializer = executionContextSerializer.getIfAvailable();
-			this.jobParametersConverter = jobParametersConverter.getIfAvailable();
 		}
 
 		@Override
@@ -124,6 +110,12 @@ public final class BatchJdbcAutoConfiguration {
 		protected String getTablePrefix() {
 			String tablePrefix = this.properties.getTablePrefix();
 			return (tablePrefix != null) ? tablePrefix : super.getTablePrefix();
+		}
+
+		@Override
+		protected String getDatabaseType() throws MetaDataAccessException {
+			DatabaseType databaseType = this.properties.getDatabaseType();
+			return (databaseType != null) ? databaseType.name() : super.getDatabaseType();
 		}
 
 		@Override
@@ -150,14 +142,6 @@ public final class BatchJdbcAutoConfiguration {
 		protected ExecutionContextSerializer getExecutionContextSerializer() {
 			return (this.executionContextSerializer != null) ? this.executionContextSerializer
 					: super.getExecutionContextSerializer();
-		}
-
-		@Override
-		@Deprecated(since = "4.0.0", forRemoval = true)
-		@SuppressWarnings("removal")
-		protected JobParametersConverter getJobParametersConverter() {
-			return (this.jobParametersConverter != null) ? this.jobParametersConverter
-					: super.getJobParametersConverter();
 		}
 
 		@Override

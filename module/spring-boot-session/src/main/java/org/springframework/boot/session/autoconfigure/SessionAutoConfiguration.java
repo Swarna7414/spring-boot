@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.session.autoconfigure;
@@ -37,7 +26,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.PropertyMapper;
 import org.springframework.boot.web.server.Cookie;
-import org.springframework.boot.web.server.Cookie.SameSite;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
@@ -92,11 +80,13 @@ public final class SessionAutoConfiguration {
 
 		}
 
+		@Configuration(proxyBeanMethods = false)
 		@ConditionalOnNotWarDeployment
 		@EnableConfigurationProperties(ServerProperties.class)
 		static class EmbeddedWebServerConfiguration {
 
 			@Bean
+			@ConditionalOnMissingBean
 			SessionTimeout embeddedWebServerSessionTimeout(SessionProperties sessionProperties,
 					ServerProperties serverProperties) {
 				return () -> determineTimeout(sessionProperties,
@@ -116,7 +106,7 @@ public final class SessionAutoConfiguration {
 				map.from(cookie::getHttpOnly).to(cookieSerializer::setUseHttpOnlyCookie);
 				map.from(cookie::getSecure).to(cookieSerializer::setUseSecureCookie);
 				map.from(cookie::getMaxAge).asInt(Duration::getSeconds).to(cookieSerializer::setCookieMaxAge);
-				map.from(cookie::getSameSite).as(SameSite::attributeValue).always().to(cookieSerializer::setSameSite);
+				map.from(cookie::getSameSite).to((sameSite) -> cookieSerializer.setSameSite(sameSite.attributeValue()));
 				map.from(cookie::getPartitioned).to(cookieSerializer::setPartitioned);
 				cookieSerializerCustomizers.orderedStream()
 					.forEach((customizer) -> customizer.customize(cookieSerializer));
@@ -125,8 +115,9 @@ public final class SessionAutoConfiguration {
 
 		}
 
+		@Configuration(proxyBeanMethods = false)
 		@ConditionalOnWarDeployment
-		static class WarDepoymentConfiguration implements ServletContextAware {
+		static class WarDeploymentConfiguration implements ServletContextAware {
 
 			private @Nullable ServletContext servletContext;
 
@@ -136,6 +127,7 @@ public final class SessionAutoConfiguration {
 			}
 
 			@Bean
+			@ConditionalOnMissingBean
 			SessionTimeout warDeplomentSessionTimeout(SessionProperties sessionProperties) {
 				return sessionProperties::getTimeout;
 			}
@@ -171,6 +163,7 @@ public final class SessionAutoConfiguration {
 	static class ReactiveSessionConfiguration {
 
 		@Bean
+		@ConditionalOnMissingBean
 		SessionTimeout embeddedWebServerSessionTimeout(SessionProperties sessionProperties,
 				ServerProperties serverProperties) {
 			return () -> determineTimeout(sessionProperties, serverProperties.getReactive().getSession()::getTimeout);

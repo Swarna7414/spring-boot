@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.thymeleaf.autoconfigure;
@@ -25,7 +14,6 @@ import java.util.Locale;
 
 import nz.net.ultraq.thymeleaf.layoutdialect.LayoutDialect;
 import nz.net.ultraq.thymeleaf.layoutdialect.decorators.strategies.GroupingStrategy;
-import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -90,27 +78,26 @@ class ThymeleafReactiveAutoConfigurationTests {
 			assertThat(resolver).isInstanceOf(SpringResourceTemplateResolver.class);
 			assertThat(((SpringResourceTemplateResolver) resolver).getCharacterEncoding()).isEqualTo("UTF-16");
 			ThymeleafReactiveViewResolver views = context.getBean(ThymeleafReactiveViewResolver.class);
-			Assertions.assertThat(views.getDefaultCharset().name()).isEqualTo("UTF-16");
+			assertThat(views.getDefaultCharset().name()).isEqualTo("UTF-16");
 		});
 	}
 
 	@Test
 	void defaultMediaTypes() {
-		this.contextRunner.run((context) -> Assertions
-			.assertThat(context.getBean(ThymeleafReactiveViewResolver.class).getSupportedMediaTypes())
-			.containsExactly(MediaType.TEXT_HTML, MediaType.APPLICATION_XHTML_XML, MediaType.APPLICATION_XML,
-					MediaType.TEXT_XML, MediaType.APPLICATION_RSS_XML, MediaType.APPLICATION_ATOM_XML,
-					new MediaType("application", "javascript"), new MediaType("application", "ecmascript"),
-					new MediaType("text", "javascript"), new MediaType("text", "ecmascript"),
-					MediaType.APPLICATION_JSON, new MediaType("text", "css"), MediaType.TEXT_PLAIN,
-					MediaType.TEXT_EVENT_STREAM));
+		this.contextRunner
+			.run((context) -> assertThat(context.getBean(ThymeleafReactiveViewResolver.class).getSupportedMediaTypes())
+				.containsExactly(MediaType.TEXT_HTML, MediaType.APPLICATION_XHTML_XML, MediaType.APPLICATION_XML,
+						MediaType.TEXT_XML, MediaType.APPLICATION_RSS_XML, MediaType.APPLICATION_ATOM_XML,
+						new MediaType("application", "javascript"), new MediaType("application", "ecmascript"),
+						new MediaType("text", "javascript"), new MediaType("text", "ecmascript"),
+						MediaType.APPLICATION_JSON, new MediaType("text", "css"), MediaType.TEXT_PLAIN,
+						MediaType.TEXT_EVENT_STREAM));
 	}
 
 	@Test
 	void overrideMediaTypes() {
 		this.contextRunner.withPropertyValues("spring.thymeleaf.reactive.media-types:text/html,text/plain")
-			.run((context) -> Assertions
-				.assertThat(context.getBean(ThymeleafReactiveViewResolver.class).getSupportedMediaTypes())
+			.run((context) -> assertThat(context.getBean(ThymeleafReactiveViewResolver.class).getSupportedMediaTypes())
 				.containsExactly(MediaType.TEXT_HTML, MediaType.TEXT_PLAIN));
 	}
 
@@ -263,7 +250,7 @@ class ThymeleafReactiveAutoConfigurationTests {
 
 		@Bean
 		LayoutDialect layoutDialect() {
-			return new LayoutDialect(new GroupingStrategy());
+			return new LayoutDialect().withSortingStrategy(new GroupingStrategy());
 		}
 
 	}

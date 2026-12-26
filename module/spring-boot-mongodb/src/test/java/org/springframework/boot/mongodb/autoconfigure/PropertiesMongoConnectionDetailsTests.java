@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.mongodb.autoconfigure;
@@ -22,6 +11,8 @@ import com.mongodb.ConnectionString;
 import com.mongodb.MongoCredential;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.boot.ssl.DefaultSslBundleRegistry;
 import org.springframework.boot.ssl.SslBundle;
@@ -35,6 +26,7 @@ import static org.mockito.Mockito.mock;
  * @author Christoph Dreis
  * @author Scott Frederick
  * @author Moritz Halbritter
+ * @author Jialin Chen
  */
 class PropertiesMongoConnectionDetailsTests {
 
@@ -78,6 +70,29 @@ class PropertiesMongoConnectionDetailsTests {
 		assertThat(credential.getSource()).isEqualTo("test");
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = { "my secret", "my+secret", "my + secret", "p@ss:w/rd" })
+	void credentialsCanBeConfiguredWithSpecialCharactersInUsername(String username) {
+		this.properties.setUsername(username);
+		ConnectionString connectionString = this.connectionDetails.getConnectionString();
+		assertThat(connectionString.getUsername()).isEqualTo(username);
+		MongoCredential credential = connectionString.getCredential();
+		assertThat(credential).isNotNull();
+		assertThat(credential.getUserName()).isEqualTo(username);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "my secret", "my+secret", "my + secret", "p@ss:w/rd" })
+	void credentialsCanBeConfiguredWithSpecialCharactersInPassword(String password) {
+		this.properties.setUsername("user");
+		this.properties.setPassword(password.toCharArray());
+		ConnectionString connectionString = this.connectionDetails.getConnectionString();
+		assertThat(connectionString.getPassword()).isEqualTo(password.toCharArray());
+		MongoCredential credential = connectionString.getCredential();
+		assertThat(credential).isNotNull();
+		assertThat(credential.getPassword()).isEqualTo(password.toCharArray());
+	}
+
 	@Test
 	void databaseCanBeConfigured() {
 		this.properties.setDatabase("db");
@@ -85,10 +100,19 @@ class PropertiesMongoConnectionDetailsTests {
 		assertThat(connectionString.getDatabase()).isEqualTo("db");
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = { "my?db", "my%db", "my#db", "my+db", "my@db", "my:db", "my数据库" })
+	void databaseCanBeConfiguredWithReservedCharacters(String database) {
+		this.properties.setDatabase(database);
+		ConnectionString connectionString = this.connectionDetails.getConnectionString();
+		assertThat(connectionString.getDatabase()).isEqualTo(database);
+	}
+
 	@Test
 	void databaseHasDefaultWhenNotConfigured() {
 		ConnectionString connectionString = this.connectionDetails.getConnectionString();
 		assertThat(connectionString.getDatabase()).isEqualTo("test");
+		assertThat(connectionString.getConnectionString()).isEqualTo("mongodb://localhost/test");
 	}
 
 	@Test
@@ -105,6 +129,7 @@ class PropertiesMongoConnectionDetailsTests {
 		this.properties.setAuthenticationDatabase("authdb");
 		ConnectionString connectionString = this.connectionDetails.getConnectionString();
 		assertThat(connectionString.getDatabase()).isEqualTo("db");
+		assertThat(connectionString.getConnectionString()).isEqualTo("mongodb://user:@localhost/db?authSource=authdb");
 		MongoCredential credential = connectionString.getCredential();
 		assertThat(credential).isNotNull();
 		assertThat(credential.getSource()).isEqualTo("authdb");
@@ -140,6 +165,7 @@ class PropertiesMongoConnectionDetailsTests {
 		this.properties.setReplicaSetName(null);
 		ConnectionString connectionString = this.connectionDetails.getConnectionString();
 		assertThat(connectionString.getRequiredReplicaSetName()).isNull();
+		assertThat(connectionString.getConnectionString()).isEqualTo("mongodb://localhost/test");
 	}
 
 	@Test
@@ -147,6 +173,7 @@ class PropertiesMongoConnectionDetailsTests {
 		this.properties.setReplicaSetName("");
 		ConnectionString connectionString = this.connectionDetails.getConnectionString();
 		assertThat(connectionString.getRequiredReplicaSetName()).isNull();
+		assertThat(connectionString.getConnectionString()).isEqualTo("mongodb://localhost/test");
 	}
 
 	@Test

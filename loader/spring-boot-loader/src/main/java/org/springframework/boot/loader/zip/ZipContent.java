@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.loader.zip;
@@ -26,10 +15,12 @@ import java.nio.channels.ClosedChannelException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 
 import org.springframework.boot.loader.log.DebugLogger;
@@ -61,10 +52,6 @@ import org.springframework.boot.loader.log.DebugLogger;
  * @since 3.2.0
  */
 public final class ZipContent implements Closeable {
-
-	private static final String META_INF = "META-INF/";
-
-	private static final byte[] SIGNATURE_SUFFIX = ".DSA".getBytes(StandardCharsets.UTF_8);
 
 	private static final DebugLogger debug = DebugLogger.get(ZipContent.class);
 
@@ -181,6 +168,10 @@ public final class ZipContent implements Closeable {
 	 * @return the comment or {@code null}
 	 */
 	public String getComment() {
+		if (this.commentLength == 0) {
+			this.data.ensureOpen(() -> new IllegalStateException("Zip content closed"));
+			return null;
+		}
 		try {
 			return ZipString.readString(this.data, this.commentPos, this.commentLength);
 		}
@@ -471,7 +462,8 @@ public final class ZipContent implements Closeable {
 			this.nameHashLookups = new int[maxSize];
 			this.relativeCentralDirectoryOffsetLookups = new int[maxSize];
 			this.nameOffsetLookups = (directoryEntry != null)
-					? new NameOffsetLookups(directoryEntry.getName().length(), maxSize) : NameOffsetLookups.NONE;
+					? new NameOffsetLookups(directoryEntry.getName().getBytes(StandardCharsets.UTF_8).length, maxSize)
+					: NameOffsetLookups.NONE;
 		}
 
 		private void add(ZipCentralDirectoryFileHeaderRecord centralRecord, long pos, boolean enableNameOffset)
@@ -589,7 +581,9 @@ public final class ZipContent implements Closeable {
 			long eocdPos = locatedEocd.pos();
 			Zip64EndOfCentralDirectoryLocator zip64Locator = Zip64EndOfCentralDirectoryLocator.find(data, eocdPos);
 			Zip64EndOfCentralDirectoryRecord zip64Eocd = Zip64EndOfCentralDirectoryRecord.load(data, zip64Locator);
-			data = data.slice(getStartOfZipContent(data, eocd, zip64Eocd));
+			long startOfZipContent = getStartOfZipContent(eocdPos, eocd, zip64Eocd);
+			data = data.slice(startOfZipContent);
+			eocdPos -= startOfZipContent;
 			long centralDirectoryPos = (zip64Eocd != null) ? zip64Eocd.offsetToStartOfCentralDirectory()
 					: Integer.toUnsignedLong(eocd.offsetToStartOfCentralDirectory());
 			long numberOfEntries = (zip64Eocd != null) ? zip64Eocd.totalNumberOfCentralDirectoryEntries()
@@ -601,45 +595,36 @@ public final class ZipContent implements Closeable {
 				throw new IllegalStateException("Too many zip entries in " + source);
 			}
 			Loader loader = new Loader(source, null, data, centralDirectoryPos, (int) numberOfEntries);
-			ByteBuffer signatureNameSuffixBuffer = ByteBuffer.allocate(SIGNATURE_SUFFIX.length);
-			boolean hasJarSignatureFile = false;
+			SignatureFiles signatureFiles = new SignatureFiles();
 			long pos = centralDirectoryPos;
 			for (int i = 0; i < numberOfEntries; i++) {
 				ZipCentralDirectoryFileHeaderRecord centralRecord = ZipCentralDirectoryFileHeaderRecord.load(data, pos);
-				if (!hasJarSignatureFile) {
-					long filenamePos = pos + ZipCentralDirectoryFileHeaderRecord.FILE_NAME_OFFSET;
-					if (centralRecord.fileNameLength() > SIGNATURE_SUFFIX.length && ZipString.startsWith(loader.buffer,
-							data, filenamePos, centralRecord.fileNameLength(), META_INF) >= 0) {
-						signatureNameSuffixBuffer.clear();
-						data.readFully(signatureNameSuffixBuffer,
-								filenamePos + centralRecord.fileNameLength() - SIGNATURE_SUFFIX.length);
-						hasJarSignatureFile = Arrays.equals(SIGNATURE_SUFFIX, signatureNameSuffixBuffer.array());
-					}
-				}
+				signatureFiles.detect(centralRecord, data, pos, loader.buffer);
 				loader.add(centralRecord, pos, false);
 				pos += centralRecord.size();
 			}
-			long commentPos = locatedEocd.pos() + ZipEndOfCentralDirectoryRecord.COMMENT_OFFSET;
-			return loader.finish(kind, commentPos, eocd.commentLength(), hasJarSignatureFile);
+			long commentPos = eocdPos + ZipEndOfCentralDirectoryRecord.COMMENT_OFFSET;
+			return loader.finish(kind, commentPos, eocd.commentLength(), signatureFiles.detected());
 		}
 
 		/**
 		 * Returns the location in the data that the archive actually starts. For most
 		 * files the archive data will start at 0, however, it is possible to have
 		 * prefixed bytes (often used for startup scripts) at the beginning of the data.
-		 * @param data the source data
+		 * The end of the end of central directory record is used as the end of the
+		 * archive so that trailing bytes after the record are also supported.
+		 * @param eocdPos the position of the end of central directory record
 		 * @param eocd the end of central directory record
 		 * @param zip64Eocd the zip64 end of central directory record or {@code null}
 		 * @return the offset within the data where the archive begins
-		 * @throws IOException on I/O error
 		 */
-		private static long getStartOfZipContent(FileDataBlock data, ZipEndOfCentralDirectoryRecord eocd,
-				Zip64EndOfCentralDirectoryRecord zip64Eocd) throws IOException {
+		private static long getStartOfZipContent(long eocdPos, ZipEndOfCentralDirectoryRecord eocd,
+				Zip64EndOfCentralDirectoryRecord zip64Eocd) {
 			long specifiedOffsetToStartOfCentralDirectory = (zip64Eocd != null)
 					? zip64Eocd.offsetToStartOfCentralDirectory()
 					: Integer.toUnsignedLong(eocd.offsetToStartOfCentralDirectory());
 			long sizeOfCentralDirectoryAndEndRecords = getSizeOfCentralDirectoryAndEndRecords(eocd, zip64Eocd);
-			long actualOffsetToStartOfCentralDirectory = data.size() - sizeOfCentralDirectoryAndEndRecords;
+			long actualOffsetToStartOfCentralDirectory = eocdPos + eocd.size() - sizeOfCentralDirectoryAndEndRecords;
 			return actualOffsetToStartOfCentralDirectory - specifiedOffsetToStartOfCentralDirectory;
 		}
 
@@ -685,6 +670,54 @@ public final class ZipContent implements Closeable {
 				zip.data.close();
 				throw ex;
 			}
+		}
+
+	}
+
+	/**
+	 * Detection logic for signature files.
+	 */
+	private static class SignatureFiles {
+
+		private static final String META_INF = "META-INF/";
+
+		private static final List<byte[]> SUFFIXES = Stream.of(".DSA", ".RSA", ".EC")
+			.map((string) -> string.getBytes(StandardCharsets.UTF_8))
+			.toList();
+
+		private final ByteBuffer buffer;
+
+		private boolean detected;
+
+		SignatureFiles() {
+			this.buffer = ByteBuffer.allocate(4);
+		}
+
+		void detect(ZipCentralDirectoryFileHeaderRecord centralRecord, FileDataBlock data, long pos,
+				ByteBuffer loadedBuffer) throws IOException {
+			if (!this.detected) {
+				long filenamePos = pos + ZipCentralDirectoryFileHeaderRecord.FILE_NAME_OFFSET;
+				if (centralRecord.fileNameLength() > this.buffer.capacity() && ZipString.startsWith(loadedBuffer, data,
+						filenamePos, centralRecord.fileNameLength(), META_INF) >= 0) {
+					this.buffer.clear();
+					data.readFully(this.buffer, filenamePos + centralRecord.fileNameLength() - this.buffer.capacity());
+					this.detected = bufferEndsWithSignatureSuffix();
+				}
+			}
+		}
+
+		private boolean bufferEndsWithSignatureSuffix() {
+			byte[] bytes = this.buffer.array();
+			for (byte[] suffix : SUFFIXES) {
+				if (Arrays.equals(bytes, bytes.length - suffix.length, bytes.length, suffix, 0, suffix.length)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		boolean detected() {
+			return this.detected;
 		}
 
 	}
@@ -740,9 +773,10 @@ public final class ZipContent implements Closeable {
 			if (name != null) {
 				return name.startsWith(prefix.toString());
 			}
+			int offset = ZipContent.this.nameOffsetLookups.get(this.lookupIndex);
 			long pos = getCentralDirectoryFileHeaderRecordPos(this.lookupIndex)
-					+ ZipCentralDirectoryFileHeaderRecord.FILE_NAME_OFFSET;
-			return ZipString.startsWith(null, ZipContent.this.data, pos, this.centralRecord.fileNameLength(),
+					+ ZipCentralDirectoryFileHeaderRecord.FILE_NAME_OFFSET + offset;
+			return ZipString.startsWith(null, ZipContent.this.data, pos, this.centralRecord.fileNameLength() - offset,
 					prefix) != -1;
 		}
 

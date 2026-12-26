@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.logging.log4j2;
@@ -58,8 +47,10 @@ import org.springframework.boot.logging.LoggerConfiguration.LevelConfiguration;
 import org.springframework.boot.logging.LoggingInitializationContext;
 import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.logging.LoggingSystemFactory;
+import org.springframework.boot.logging.LoggingSystemProperties;
 import org.springframework.core.Conventions;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
@@ -76,6 +67,7 @@ import org.springframework.util.StringUtils;
  * @author Ben Hale
  * @author Ralph Goers
  * @author Piotr P. Karwasz
+ * @author Dhruv Rastogi
  * @since 1.2.0
  */
 public class Log4J2LoggingSystem extends AbstractLoggingSystem {
@@ -118,14 +110,24 @@ public class Log4J2LoggingSystem extends AbstractLoggingSystem {
 
 	private final LoggerContext loggerContext;
 
+	private boolean bridgeHandlerInstalled;
+
 	/**
 	 * Create a new {@link Log4J2LoggingSystem} instance.
 	 * @param classLoader the class loader to use.
-	 * @param loggerContext the {@link LoggerContext} to use.
+	 * @throws IllegalArgumentException if the logger context is not a
+	 * {@link LoggerContext}.
 	 */
-	Log4J2LoggingSystem(ClassLoader classLoader, LoggerContext loggerContext) {
+	Log4J2LoggingSystem(ClassLoader classLoader) {
 		super(classLoader);
-		this.loggerContext = loggerContext;
+		org.apache.logging.log4j.spi.LoggerContext spiLoggerContext = LogManager.getContext(classLoader, false);
+		Assert.isInstanceOf(LoggerContext.class, spiLoggerContext);
+		this.loggerContext = (LoggerContext) spiLoggerContext;
+	}
+
+	@Override
+	public LoggingSystemProperties getSystemProperties(ConfigurableEnvironment environment) {
+		return new Log4j2LoggingSystemProperties(environment, getDefaultValueResolver(environment), null);
 	}
 
 	@Override
@@ -186,6 +188,7 @@ public class Log4J2LoggingSystem extends AbstractLoggingSystem {
 					&& isLog4jBridgeHandlerAvailable()) {
 				removeDefaultRootHandler();
 				Log4jBridgeHandler.install(false, null, true);
+				this.bridgeHandlerInstalled = true;
 				return true;
 			}
 		}
@@ -397,8 +400,9 @@ public class Log4J2LoggingSystem extends AbstractLoggingSystem {
 
 	@Override
 	public @Nullable LoggerConfiguration getLoggerConfiguration(String loggerName) {
-		LoggerConfig loggerConfig = getAllLoggers().get(loggerName);
-		return (loggerConfig != null) ? convertLoggerConfig(loggerName, loggerConfig) : null;
+		String name = asLog4j2LoggerName(loggerName);
+		LoggerConfig loggerConfig = getAllLoggers().get(name);
+		return (loggerConfig != null) ? convertLoggerConfig(name, loggerConfig) : null;
 	}
 
 	private Map<String, LoggerConfig> getAllLoggers() {
@@ -431,12 +435,17 @@ public class Log4J2LoggingSystem extends AbstractLoggingSystem {
 			return null;
 		}
 		LevelConfiguration effectiveLevelConfiguration = getLevelConfiguration(loggerConfig.getLevel());
-		if (!StringUtils.hasLength(name) || LogManager.ROOT_LOGGER_NAME.equals(name)) {
-			name = ROOT_LOGGER_NAME;
-		}
 		boolean isAssigned = loggerConfig.getName().equals(name);
 		LevelConfiguration assignedLevelConfiguration = (!isAssigned) ? null : effectiveLevelConfiguration;
-		return new LoggerConfiguration(name, assignedLevelConfiguration, effectiveLevelConfiguration);
+		return new LoggerConfiguration(asLoggingSystemLoggerName(name), assignedLevelConfiguration,
+				effectiveLevelConfiguration);
+	}
+
+	private String asLoggingSystemLoggerName(String log4j2LoggerName) {
+		if (!StringUtils.hasLength(log4j2LoggerName) || LogManager.ROOT_LOGGER_NAME.equals(log4j2LoggerName)) {
+			return ROOT_LOGGER_NAME;
+		}
+		return log4j2LoggerName;
 	}
 
 	private LevelConfiguration getLevelConfiguration(Level level) {
@@ -451,8 +460,9 @@ public class Log4J2LoggingSystem extends AbstractLoggingSystem {
 
 	@Override
 	public void cleanUp() {
-		if (isLog4jBridgeHandlerAvailable()) {
+		if (this.bridgeHandlerInstalled) {
 			removeLog4jBridgeHandler();
+			this.bridgeHandlerInstalled = false;
 		}
 		super.cleanUp();
 		LoggerContext loggerContext = getLoggerContext();
@@ -468,10 +478,14 @@ public class Log4J2LoggingSystem extends AbstractLoggingSystem {
 	}
 
 	private @Nullable LoggerConfig getLogger(@Nullable String name) {
-		if (!StringUtils.hasLength(name) || ROOT_LOGGER_NAME.equals(name)) {
-			return findLogger(LogManager.ROOT_LOGGER_NAME);
+		return findLogger(asLog4j2LoggerName(name));
+	}
+
+	private String asLog4j2LoggerName(@Nullable String loggingSystemLoggerName) {
+		if (!StringUtils.hasLength(loggingSystemLoggerName) || ROOT_LOGGER_NAME.equals(loggingSystemLoggerName)) {
+			return LogManager.ROOT_LOGGER_NAME;
 		}
-		return findLogger(name);
+		return loggingSystemLoggerName;
 	}
 
 	private @Nullable LoggerConfig findLogger(String name) {
@@ -528,10 +542,11 @@ public class Log4J2LoggingSystem extends AbstractLoggingSystem {
 		@Override
 		public @Nullable LoggingSystem getLoggingSystem(ClassLoader classLoader) {
 			if (PRESENT) {
-				org.apache.logging.log4j.spi.LoggerContext spiLoggerContext = LogManager.getContext(classLoader, false);
-				Assert.state(spiLoggerContext instanceof LoggerContext, "");
-				if (spiLoggerContext instanceof LoggerContext coreLoggerContext) {
-					return new Log4J2LoggingSystem(classLoader, coreLoggerContext);
+				try {
+					return new Log4J2LoggingSystem(classLoader);
+				}
+				catch (IllegalStateException ex) {
+					// Continue
 				}
 			}
 			return null;

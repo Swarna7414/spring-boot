@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.webflux.actuate.endpoint.web;
@@ -21,7 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -48,6 +36,7 @@ import org.springframework.boot.actuate.endpoint.web.EndpointMediaTypes;
 import org.springframework.boot.actuate.endpoint.web.ExposableWebEndpoint;
 import org.springframework.boot.actuate.endpoint.web.WebEndpointResponse;
 import org.springframework.boot.actuate.endpoint.web.WebOperation;
+import org.springframework.boot.actuate.endpoint.web.WebOperationInvocationArguments;
 import org.springframework.boot.actuate.endpoint.web.WebOperationRequestPredicate;
 import org.springframework.boot.actuate.endpoint.web.WebServerNamespace;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
@@ -59,6 +48,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.ResponseEntity.BodyBuilder;
+import org.springframework.http.server.PathContainer;
+import org.springframework.http.server.PathContainer.Element;
+import org.springframework.http.server.PathContainer.PathSegment;
+import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.security.authorization.AuthorityAuthorizationManager;
 import org.springframework.security.authorization.AuthorizationResult;
 import org.springframework.security.core.Authentication;
@@ -106,6 +100,8 @@ public abstract class AbstractWebFluxEndpointHandlerMapping extends RequestMappi
 
 	private final Method handleReadMethod = getHandleReadMethod();
 
+	private final Method handleCatchAllMethod = getCatchAllMethod();
+
 	private final boolean shouldRegisterLinksMapping;
 
 	/**
@@ -137,6 +133,12 @@ public abstract class AbstractWebFluxEndpointHandlerMapping extends RequestMappi
 
 	private static Method getHandleReadMethod() {
 		Method method = ReflectionUtils.findMethod(ReadOperationHandler.class, "handle", ServerWebExchange.class);
+		Assert.state(method != null, "'method' must not be null");
+		return method;
+	}
+
+	private static Method getCatchAllMethod() {
+		Method method = ReflectionUtils.findMethod(CatchAllHandler.class, "handle", ServerWebExchange.class);
 		Assert.state(method != null, "'method' must not be null");
 		return method;
 	}
@@ -190,6 +192,17 @@ public abstract class AbstractWebFluxEndpointHandlerMapping extends RequestMappi
 	protected ReactiveWebOperation wrapReactiveWebOperation(ExposableWebEndpoint endpoint, WebOperation operation,
 			ReactiveWebOperation reactiveWebOperation) {
 		return reactiveWebOperation;
+	}
+
+	/**
+	 * Register a "catch all" handler for the rest of actuator namespace, ensuring that
+	 * all requests are handled by this handler mapping.
+	 * @param responseStatus the response status to use for handled requests
+	 */
+	protected void registerCatchAllMapping(HttpStatus responseStatus) {
+		String subPath = this.endpointMapping.createSubPath("/**");
+		registerMapping(RequestMappingInfo.paths(subPath).build(), new CatchAllHandler(responseStatus),
+				this.handleCatchAllMethod);
 	}
 
 	private RequestMappingInfo createRequestMappingInfo(WebOperation operation) {
@@ -396,33 +409,35 @@ public abstract class AbstractWebFluxEndpointHandlerMapping extends RequestMappi
 		}
 
 		private @Nullable Publisher<?> invoke(InvocationContext invocationContext) {
-			return (@Nullable Publisher<?>) this.invoker.invoke(invocationContext);
+			return (Publisher<?>) this.invoker.invoke(invocationContext);
 		}
 
 		private Map<String, Object> getArguments(ServerWebExchange exchange, @Nullable Map<String, String> body) {
-			Map<String, Object> arguments = new LinkedHashMap<>(getTemplateVariables(exchange));
-			String matchAllRemainingPathSegmentsVariable = this.operation.getRequestPredicate()
-				.getMatchAllRemainingPathSegmentsVariable();
-			if (matchAllRemainingPathSegmentsVariable != null) {
-				arguments.put(matchAllRemainingPathSegmentsVariable, getRemainingPathSegments(exchange));
-			}
-			if (body != null) {
-				arguments.putAll(body);
-			}
-			exchange.getRequest()
-				.getQueryParams()
-				.forEach((name, values) -> arguments.put(name, (values.size() != 1) ? values : values.get(0)));
-			return arguments;
+			ServerHttpRequest request = exchange.getRequest();
+			return WebOperationInvocationArguments.get(this.operation, (invocationArguments) -> {
+				invocationArguments.queryParameters(request.getQueryParams());
+				invocationArguments.pathParameters(getTemplateVariables(exchange));
+				if (request.getMethod() == HttpMethod.POST) {
+					invocationArguments.body(body);
+				}
+				invocationArguments.remainPathSegments((variable) -> getRemainingPathSegments(exchange));
+			});
 		}
 
-		private Object getRemainingPathSegments(ServerWebExchange exchange) {
+		private String[] getRemainingPathSegments(ServerWebExchange exchange) {
 			PathPattern pathPattern = exchange.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
 			Assert.state(pathPattern != null, "'pathPattern' must not be null");
 			if (pathPattern.hasPatternSyntax()) {
-				String remainingSegments = pathPattern
-					.extractPathWithinPattern(exchange.getRequest().getPath().pathWithinApplication())
-					.value();
-				return tokenizePathSegments(remainingSegments);
+				List<String> segments = new ArrayList<>();
+				PathContainer container = pathPattern
+					.extractPathWithinPattern(exchange.getRequest().getPath().pathWithinApplication());
+				for (Element element : container.elements()) {
+					if (element instanceof PathSegment pathSegment
+							&& StringUtils.hasLength(pathSegment.valueToMatch())) {
+						segments.add(pathSegment.valueToMatch());
+					}
+				}
+				return segments.toArray(new String[0]);
 			}
 			return tokenizePathSegments(pathPattern.toString());
 		}
@@ -524,6 +539,31 @@ public abstract class AbstractWebFluxEndpointHandlerMapping extends RequestMappi
 
 	}
 
+	/**
+	 * Catch-all handler that always replies with a fixed HTTP status.
+	 */
+	private static final class CatchAllHandler {
+
+		private final HttpStatus responseStatus;
+
+		CatchAllHandler(HttpStatus responseStatus) {
+			this.responseStatus = responseStatus;
+		}
+
+		@Reflective
+		Mono<Void> handle(ServerWebExchange exchange) {
+			ServerHttpResponse response = exchange.getResponse();
+			response.setStatusCode(this.responseStatus);
+			return response.setComplete();
+		}
+
+		@Override
+		public String toString() {
+			return "Actuator catch-all endpoint";
+		}
+
+	}
+
 	private static class WebFluxEndpointHandlerMethod extends HandlerMethod {
 
 		WebFluxEndpointHandlerMethod(Object bean, Method method) {
@@ -579,7 +619,7 @@ public abstract class AbstractWebFluxEndpointHandlerMapping extends RequestMappi
 		@Override
 		public void registerHints(RuntimeHints hints, @Nullable ClassLoader classLoader) {
 			this.reflectiveRegistrar.registerRuntimeHints(hints, WriteOperationHandler.class,
-					ReadOperationHandler.class);
+					ReadOperationHandler.class, CatchAllHandler.class);
 		}
 
 	}

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.configurationprocessor;
@@ -80,9 +69,9 @@ class TypeElementMembers {
 			processMethod(method);
 		}
 		Element superType = this.env.getTypeUtils().asElement(element.getSuperclass());
-		if (superType instanceof TypeElement && !OBJECT_CLASS_NAME.equals(superType.toString())
+		if (superType instanceof TypeElement typeElement && !OBJECT_CLASS_NAME.equals(superType.toString())
 				&& !RECORD_CLASS_NAME.equals(superType.toString())) {
-			process((TypeElement) superType);
+			process(typeElement);
 		}
 	}
 
@@ -192,8 +181,10 @@ class TypeElementMembers {
 	}
 
 	private void processField(VariableElement field) {
-		String name = field.getSimpleName().toString();
-		this.fields.putIfAbsent(name, field);
+		if (!field.getModifiers().contains(Modifier.STATIC)) {
+			String name = field.getSimpleName().toString();
+			this.fields.putIfAbsent(name, field);
+		}
 	}
 
 	private void processRecordComponent(RecordComponentElement recordComponent) {

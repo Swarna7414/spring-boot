@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.context.properties.bind;
@@ -33,11 +22,12 @@ import java.lang.annotation.Target;
  * the default value for the property will not be used even if the property value is
  * empty.
  * <p>
- * NOTE: This annotation does not support property placeholder resolution and the value
- * must be constant.
+ * Property placeholders in the default value are resolved using the {@link Binder}'s
+ * {@link PlaceholdersResolver} before the value is converted to the property's type.
  *
  * @author Madhura Bhave
  * @author Pavel Anisimov
+ * @author Wan bin yu
  * @since 2.2.0
  */
 @Retention(RetentionPolicy.RUNTIME)

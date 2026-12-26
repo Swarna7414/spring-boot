@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jetty.autoconfigure;
@@ -44,18 +33,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
-import org.springframework.boot.jetty.ConfigurableJettyWebServerFactory;
 import org.springframework.boot.jetty.JettyWebServer;
 import org.springframework.boot.jetty.servlet.JettyServletWebServerFactory;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
-import org.springframework.boot.web.server.autoconfigure.ServerProperties.ForwardHeadersStrategy;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.context.support.TestPropertySourceUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.BDDMockito.then;
-import static org.mockito.Mockito.mock;
 
 /**
  * Tests for {@link JettyWebServerFactoryCustomizer}.
@@ -64,7 +49,6 @@ import static org.mockito.Mockito.mock;
  * @author Phillip Webb
  * @author HaiTao Zhang
  */
-// @DirtiesUrlFactories
 class JettyWebServerFactoryCustomizerTests {
 
 	private final MockEnvironment environment = new MockEnvironment();
@@ -80,38 +64,6 @@ class JettyWebServerFactoryCustomizerTests {
 		ConfigurationPropertySources.attach(this.environment);
 		this.customizer = new JettyWebServerFactoryCustomizer(this.environment, this.serverProperties,
 				this.jettyProperties);
-	}
-
-	@Test
-	void deduceUseForwardHeaders() {
-		this.environment.setProperty("DYNO", "-");
-		ConfigurableJettyWebServerFactory factory = mock(ConfigurableJettyWebServerFactory.class);
-		this.customizer.customize(factory);
-		then(factory).should().setUseForwardHeaders(true);
-	}
-
-	@Test
-	void defaultUseForwardHeaders() {
-		ConfigurableJettyWebServerFactory factory = mock(ConfigurableJettyWebServerFactory.class);
-		this.customizer.customize(factory);
-		then(factory).should().setUseForwardHeaders(false);
-	}
-
-	@Test
-	void forwardHeadersWhenStrategyIsNativeShouldConfigureValve() {
-		this.serverProperties.setForwardHeadersStrategy(ServerProperties.ForwardHeadersStrategy.NATIVE);
-		ConfigurableJettyWebServerFactory factory = mock(ConfigurableJettyWebServerFactory.class);
-		this.customizer.customize(factory);
-		then(factory).should().setUseForwardHeaders(true);
-	}
-
-	@Test
-	void forwardHeadersWhenStrategyIsNoneShouldNotConfigureValve() {
-		this.environment.setProperty("DYNO", "-");
-		this.serverProperties.setForwardHeadersStrategy(ServerProperties.ForwardHeadersStrategy.NONE);
-		ConfigurableJettyWebServerFactory factory = mock(ConfigurableJettyWebServerFactory.class);
-		this.customizer.customize(factory);
-		then(factory).should().setUseForwardHeaders(false);
 	}
 
 	@Test
@@ -251,14 +203,6 @@ class JettyWebServerFactoryCustomizerTests {
 		RequestLog.Writer writer = requestLog.getWriter();
 		assertThat(writer).isInstanceOf(RequestLogWriter.class);
 		return (RequestLogWriter) requestLog.getWriter();
-	}
-
-	@Test
-	void setUseForwardHeaders() {
-		this.serverProperties.setForwardHeadersStrategy(ForwardHeadersStrategy.NATIVE);
-		ConfigurableJettyWebServerFactory factory = mock(ConfigurableJettyWebServerFactory.class);
-		this.customizer.customize(factory);
-		then(factory).should().setUseForwardHeaders(true);
 	}
 
 	@Test

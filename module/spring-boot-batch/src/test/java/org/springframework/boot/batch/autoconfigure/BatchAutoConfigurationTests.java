@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.batch.autoconfigure;
@@ -25,9 +14,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.batch.core.configuration.JobRegistry;
 import org.springframework.batch.core.configuration.annotation.EnableBatchProcessing;
 import org.springframework.batch.core.configuration.support.DefaultBatchConfiguration;
-import org.springframework.batch.core.converter.DefaultJobParametersConverter;
-import org.springframework.batch.core.converter.JobParametersConverter;
-import org.springframework.batch.core.converter.JsonJobParametersConverter;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.batch.core.repository.JobRepository;
@@ -133,28 +119,6 @@ class BatchAutoConfigurationTests {
 		runner.setJobName("three");
 		assertThatIllegalStateException().isThrownBy(runner::afterPropertiesSet)
 			.withMessage("No job found with name 'three'");
-	}
-
-	@Test
-	@Deprecated(since = "4.0.0", forRemoval = true)
-	@SuppressWarnings("removal")
-	void customJobParametersConverterIsUsed() {
-		this.contextRunner.withBean(JobParametersConverter.class, JsonJobParametersConverter::new).run((context) -> {
-			assertThat(context).hasSingleBean(JsonJobParametersConverter.class);
-			assertThat(context.getBean(SpringBootBatchDefaultConfiguration.class).getJobParametersConverter())
-				.isInstanceOf(JsonJobParametersConverter.class);
-		});
-	}
-
-	@Test
-	@Deprecated(since = "4.0.0", forRemoval = true)
-	@SuppressWarnings("removal")
-	void defaultJobParametersConverterIsUsed() {
-		this.contextRunner.run((context) -> {
-			assertThat(context).doesNotHaveBean(JobParametersConverter.class);
-			assertThat(context.getBean(SpringBootBatchDefaultConfiguration.class).getJobParametersConverter())
-				.isInstanceOf(DefaultJobParametersConverter.class);
-		});
 	}
 
 	private JobLauncherApplicationRunner createInstance(String... registeredJobNames) {

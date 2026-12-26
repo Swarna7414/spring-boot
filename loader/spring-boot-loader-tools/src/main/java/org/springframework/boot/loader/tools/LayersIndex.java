@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.loader.tools;
@@ -21,11 +10,12 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.springframework.util.LinkedMultiValueMap;
@@ -47,6 +37,7 @@ import org.springframework.util.MultiValueMap;
  * @author Madhura Bhave
  * @author Andy Wilkinson
  * @author Phillip Webb
+ * @author Junggi Kim
  * @since 2.3.0
  */
 public class LayersIndex {
@@ -116,28 +107,21 @@ public class LayersIndex {
 
 		private final Set<Layer> layers;
 
-		private final List<Node> children = new ArrayList<>();
+		private final Map<String, Node> children = new LinkedHashMap<>();
 
 		Node() {
-			this.name = "";
-			this.layers = new HashSet<>();
+			this("");
 		}
 
-		Node(String name, Layer layer) {
+		Node(String name) {
 			this.name = name;
-			this.layers = new HashSet<>(Collections.singleton(layer));
+			this.layers = new HashSet<>();
 		}
 
 		Node updateOrAddNode(String segment, boolean isDirectory, Layer layer) {
 			String name = segment + (isDirectory ? "/" : "");
-			for (Node child : this.children) {
-				if (name.equals(child.name)) {
-					child.layers.add(layer);
-					return child;
-				}
-			}
-			Node child = new Node(name, layer);
-			this.children.add(child);
+			Node child = this.children.computeIfAbsent(name, Node::new);
+			child.layers.add(layer);
 			return child;
 		}
 
@@ -147,7 +131,7 @@ public class LayersIndex {
 				index.add(this.layers.iterator().next(), name);
 			}
 			else {
-				for (Node child : this.children) {
+				for (Node child : this.children.values()) {
 					child.buildIndex(name, index);
 				}
 			}

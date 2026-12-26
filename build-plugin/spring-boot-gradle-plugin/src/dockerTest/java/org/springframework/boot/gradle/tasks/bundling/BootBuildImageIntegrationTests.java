@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.gradle.tasks.bundling;
@@ -84,7 +73,9 @@ class BootBuildImageIntegrationTests {
 		assertThat(result.getOutput()).contains("Running detector");
 		assertThat(result.getOutput()).contains("Running builder");
 		assertThat(result.getOutput()).contains("---> Test Info buildpack building");
-		assertThat(result.getOutput()).contains("Network status: HTTP/2 200");
+		assertThat(result.getOutput()).satisfiesAnyOf(
+				(output) -> assertThat(output).contains("Network status: HTTP/2 200"),
+				(output) -> assertThat(output).contains("Network status: HTTP/2 103").contains("HTTP/2 200"));
 		assertThat(result.getOutput()).contains("---> Test Info buildpack done");
 		removeImages(projectName);
 	}
@@ -101,7 +92,9 @@ class BootBuildImageIntegrationTests {
 		assertThat(result.getOutput()).contains("docker.io/library/" + projectName);
 		assertThat(result.getOutput()).contains("Running creator");
 		assertThat(result.getOutput()).contains("---> Test Info buildpack building");
-		assertThat(result.getOutput()).contains("Network status: HTTP/2 200");
+		assertThat(result.getOutput()).satisfiesAnyOf(
+				(output) -> assertThat(output).contains("Network status: HTTP/2 200"),
+				(output) -> assertThat(output).contains("Network status: HTTP/2 103").contains("HTTP/2 200"));
 		assertThat(result.getOutput()).contains("---> Test Info buildpack done");
 		removeImages(projectName);
 	}
@@ -175,9 +168,9 @@ class BootBuildImageIntegrationTests {
 		writeMainClass();
 		writeLongNameResource();
 		BuildResult result = this.gradleBuild.build("bootBuildImage", "--pullPolicy=IF_NOT_PRESENT",
-				"--imageName=example/test-image-cmd", "--builder=ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.2",
-				"--trustBuilder", "--runImage=paketobuildpacks/run-noble-tiny", "--createdDate=2020-07-01T12:34:56Z",
-				"--applicationDirectory=/application");
+				"--imageName=example/test-image-cmd", "--builder=ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.4",
+				"--trustBuilder", "--runImage=paketobuildpacks/ubuntu-resolute-run-tiny",
+				"--createdDate=2020-07-01T12:34:56Z", "--applicationDirectory=/application");
 		BuildTask task = result.task(":bootBuildImage");
 		assertThat(task).isNotNull();
 		assertThat(task.getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
@@ -445,9 +438,9 @@ class BootBuildImageIntegrationTests {
 	void buildsImageOnLinuxArmWithImagePlatformLinuxArm() throws IOException {
 		writeMainClass();
 		writeLongNameResource();
-		String builderImage = "ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.2";
-		String runImage = "docker.io/paketobuildpacks/run-noble-tiny:latest";
-		String buildpackImage = "ghcr.io/spring-io/spring-boot-test-info:0.0.2";
+		String builderImage = "ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.4";
+		String runImage = "docker.io/paketobuildpacks/ubuntu-resolute-run-tiny:latest";
+		String buildpackImage = "ghcr.io/spring-io/spring-boot-test-info:0.0.4";
 		removeImages(builderImage, runImage, buildpackImage);
 		BuildResult result = this.gradleBuild.build("bootBuildImage");
 		String projectName = this.gradleBuild.getProjectDir().getName();
@@ -470,14 +463,28 @@ class BootBuildImageIntegrationTests {
 	}
 
 	@TestTemplate
+	void buildsImageWithMultipleCommandLineEnvironments() throws IOException {
+		writeMainClass();
+		writeLongNameResource();
+		BuildResult result = this.gradleBuild.build("bootBuildImage", "--environment", "BP_LIVE_RELOAD_ENABLED=true",
+				"--environment", "MY_CUSTOM_VAR=hello_world");
+		BuildTask task = result.task(":bootBuildImage");
+		assertThat(task).isNotNull();
+		assertThat(task.getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+		assertThat(result.getOutput()).contains("BP_LIVE_RELOAD_ENABLED=true");
+		assertThat(result.getOutput()).contains("MY_CUSTOM_VAR=hello_world");
+		removeImages(this.gradleBuild.getProjectDir().getName());
+	}
+
+	@TestTemplate
 	@EnabledOnOs(value = { OS.LINUX, OS.MAC }, architectures = "amd64",
 			disabledReason = "The expected failure condition will not fail on ARM architectures")
 	void failsWhenBuildingOnLinuxAmdWithImagePlatformLinuxArm() throws IOException {
 		writeMainClass();
 		writeLongNameResource();
-		String builderImage = "ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.2";
-		String runImage = "docker.io/paketobuildpacks/run-noble-tiny:latest";
-		String buildpackImage = "ghcr.io/spring-io/spring-boot-test-info:0.0.2";
+		String builderImage = "ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.4";
+		String runImage = "docker.io/paketobuildpacks/ubuntu-resolute-run-tiny:latest";
+		String buildpackImage = "ghcr.io/spring-io/spring-boot-test-info:0.0.4";
 		removeImages(builderImage, runImage, buildpackImage);
 		BuildResult result = this.gradleBuild.buildAndFail("bootBuildImage");
 		String projectName = this.gradleBuild.getProjectDir().getName();
@@ -564,8 +571,9 @@ class BootBuildImageIntegrationTests {
 	void failsWithIncompatiblePlatform() throws IOException {
 		writeMainClass();
 		BuildResult result = this.gradleBuild.buildAndFail("bootBuildImage");
-		assertThat(result.getOutput()).contains(
-				"Image platform mismatch detected. The configured platform 'linux/arm64' is not supported by the image 'ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.3-amd64'. Requested platform 'linux/arm64' but got 'linux/amd64'");
+		assertThat(result.getOutput()).containsAnyOf(
+				"Image platform mismatch detected. The configured platform 'linux/arm64' is not supported by the image 'ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.4-amd64'. Requested platform 'linux/arm64' but got 'linux/amd64'",
+				"image with reference ghcr.io/spring-io/spring-boot-cnb-test-builder:0.0.4-amd64 was found but its platform (linux/amd64) does not match the specified platform (linux/arm64)");
 	}
 
 	private void writeMainClass() throws IOException {

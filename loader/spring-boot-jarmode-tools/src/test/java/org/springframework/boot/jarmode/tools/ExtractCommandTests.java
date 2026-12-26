@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jarmode.tools;
@@ -20,13 +9,19 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Enumeration;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.jar.Manifest;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -42,6 +37,8 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
  * Tests for {@link ExtractCommand}.
  *
  * @author Moritz Halbritter
+ * @author Dongliang Xie
+ * @author Danish Nawab
  */
 class ExtractCommandTests extends AbstractJarModeTests {
 
@@ -79,7 +76,7 @@ class ExtractCommandTests extends AbstractJarModeTests {
 		return runCommand(ExtractCommand::new, archive, args);
 	}
 
-	private void timeAttributes(File file) {
+	private static void fileTimeAttributes(File file) {
 		try {
 			BasicFileAttributes basicAttributes = Files
 				.getFileAttributeView(file.toPath(), BasicFileAttributeView.class)
@@ -145,6 +142,12 @@ class ExtractCommandTests extends AbstractJarModeTests {
 		}
 
 		@Test
+		void shouldWriteMetaInfDirectoryBeforeManifest() throws IOException {
+			run(ExtractCommandTests.this.archive);
+			assertThat(getJarEntryNames(file("test/test.jar"))).startsWith("META-INF/", "META-INF/MANIFEST.MF");
+		}
+
+		@Test
 		void applicationContainsApplicationClassesAndResources() throws IOException {
 			run(ExtractCommandTests.this.archive);
 			File application = file("test/test.jar");
@@ -155,10 +158,51 @@ class ExtractCommandTests extends AbstractJarModeTests {
 		@Test
 		void appliesFileTimes() {
 			run(ExtractCommandTests.this.archive);
-			assertThat(file("test/lib/dependency-1.jar")).exists().satisfies(ExtractCommandTests.this::timeAttributes);
-			assertThat(file("test/lib/dependency-2.jar")).exists().satisfies(ExtractCommandTests.this::timeAttributes);
+			assertThat(file("test/lib/dependency-1.jar")).exists().satisfies(ExtractCommandTests::fileTimeAttributes);
+			assertThat(file("test/lib/dependency-2.jar")).exists().satisfies(ExtractCommandTests::fileTimeAttributes);
 			assertThat(file("test/lib/dependency-3-SNAPSHOT.jar")).exists()
-				.satisfies(ExtractCommandTests.this::timeAttributes);
+				.satisfies(ExtractCommandTests::fileTimeAttributes);
+			assertThat(file("test/test.jar")).exists()
+				.satisfies(ExtractCommandTests::fileTimeAttributes)
+				.satisfies(this::entryTimeAttributes);
+		}
+
+		@Test
+		void appliesFileTimesToCreatedDirectories() {
+			run(ExtractCommandTests.this.archive);
+			assertThat(file("test")).isDirectory().satisfies(ExtractCommandTests::fileTimeAttributes);
+			assertThat(file("test/lib")).isDirectory().satisfies(ExtractCommandTests::fileTimeAttributes);
+		}
+
+		@Test
+		void doesNotApplyFileTimesToExistingDirectories() throws IOException {
+			File destination = file("out");
+			Files.createDirectories(destination.toPath());
+			run(ExtractCommandTests.this.archive, "--destination", destination.getAbsolutePath());
+			assertThat(Files.getLastModifiedTime(destination.toPath())).isNotEqualTo(FileTime.from(LAST_MODIFIED_TIME));
+			assertThat(file("out/lib")).isDirectory().satisfies(ExtractCommandTests::fileTimeAttributes);
+		}
+
+		private void entryTimeAttributes(File file) {
+			try {
+				try (ZipFile archiveZipFile = new ZipFile(ExtractCommandTests.this.archive)) {
+					try (ZipFile zipFile = new ZipFile(file)) {
+						Enumeration<? extends ZipEntry> entries = zipFile.entries();
+						while (entries.hasMoreElements()) {
+							ZipEntry entry = entries.nextElement();
+							ZipEntry archiveEntry = archiveZipFile.getEntry(entry.getName());
+							if (archiveEntry != null) {
+								assertThat(entry.getLastModifiedTime()).isEqualTo(archiveEntry.getLastModifiedTime());
+								assertThat(entry.getLastAccessTime()).isEqualTo(archiveEntry.getLastAccessTime());
+								assertThat(entry.getCreationTime()).isEqualTo(archiveEntry.getCreationTime());
+							}
+						}
+					}
+				}
+			}
+			catch (IOException ex) {
+				throw new RuntimeException(ex);
+			}
 		}
 
 		@Test
@@ -230,7 +274,8 @@ class ExtractCommandTests extends AbstractJarModeTests {
 			run(file);
 			File application = file("test/test.jar");
 			List<String> entryNames = getJarEntryNames(application);
-			assertThat(entryNames).containsExactlyInAnyOrder("META-INF/native-image/", "META-INF/MANIFEST.MF");
+			assertThat(entryNames).containsExactlyInAnyOrder("META-INF/", "META-INF/native-image/",
+					"META-INF/MANIFEST.MF");
 		}
 
 		@Test
@@ -239,9 +284,82 @@ class ExtractCommandTests extends AbstractJarModeTests {
 					"/jar-contents/classpath.idx", "META-INF/native-image/native-image.properties",
 					"/jar-contents/empty-file", "BOOT-INF/classes/META-INF/native-image/native-image.properties",
 					"/jar-contents/empty-file");
-			assertThatIllegalStateException().isThrownBy(() -> run(file))
+			assertThatExceptionOfType(JarModeErrorException.class).isThrownBy(() -> run(file))
 				.withMessage(
 						"Duplicate jar entry 'META-INF/native-image/native-image.properties' from original location 'BOOT-INF/classes/META-INF/native-image/native-image.properties'");
+		}
+
+	}
+
+	@Nested
+	class ExtractWar {
+
+		private Manifest manifest;
+
+		private File war;
+
+		@BeforeEach
+		void setUp() throws IOException {
+			this.manifest = createManifest("Spring-Boot-Classpath-Index: WEB-INF/classpath.idx",
+					"Spring-Boot-Lib: WEB-INF/lib/", "Spring-Boot-Lib-Provided: WEB-INF/lib-provided/",
+					"Spring-Boot-Classes: WEB-INF/classes/", "Start-Class: org.example.Main",
+					"Spring-Boot-Layers-Index: WEB-INF/layers.idx");
+			this.war = createArchive("test.war", this.manifest, null, null, null, "WEB-INF/classpath.idx",
+					"/jar-contents/war-classpath.idx", "WEB-INF/layers.idx", "/jar-contents/war-layers.idx",
+					"WEB-INF/lib/dependency-1.jar", "/jar-contents/dependency-1",
+					"WEB-INF/lib-provided/dependency-2.jar", "/jar-contents/dependency-2",
+					"org/springframework/boot/loader/launch/WarLauncher.class", "/jar-contents/JarLauncher",
+					"WEB-INF/classes/application.properties", "/jar-contents/application.properties", "index.html",
+					"/jar-contents/empty-file", "WEB-INF/jsp/", "/jar-contents/empty-file", "WEB-INF/jsp/hello.jsp",
+					"/jar-contents/empty-file");
+		}
+
+		@Test
+		void shouldCreateApplicationJar() throws IOException {
+			run(this.war);
+			assertThat(listFilenames())
+				.contains("test/test.jar", "test/lib/dependency-1.jar", "test/lib/dependency-2.jar")
+				.doesNotContain("test/test.war");
+		}
+
+		@Test
+		void shouldMoveWebResourcesToMetaInfResources() throws IOException {
+			run(this.war);
+			assertThat(getJarEntryNames(file("test/test.jar"))).containsExactlyInAnyOrder("META-INF/MANIFEST.MF",
+					"application.properties", "META-INF/", "META-INF/resources/", "META-INF/resources/index.html",
+					"META-INF/resources/WEB-INF/", "META-INF/resources/WEB-INF/jsp/",
+					"META-INF/resources/WEB-INF/jsp/hello.jsp");
+		}
+
+		@Test
+		void shouldMoveWebResourcesToMetaInfResourcesWhenUsingLayers() throws IOException {
+			run(this.war, "--layers");
+			assertThat(listFilenames()).contains("test/dependencies/lib/dependency-1.jar",
+					"test/dependencies/lib/dependency-2.jar");
+			assertThat(getJarEntryNames(file("test/application/test.jar"))).contains("META-INF/resources/index.html",
+					"META-INF/resources/WEB-INF/jsp/hello.jsp");
+		}
+
+		@Test
+		void shouldFailWhenWebResourceCollidesWithClassesResource() throws IOException {
+			File war = createArchive("test.war", this.manifest, null, null, null, "WEB-INF/classpath.idx",
+					"/jar-contents/war-classpath.idx", "WEB-INF/lib/dependency-1.jar", "/jar-contents/dependency-1",
+					"index.html", "/jar-contents/empty-file", "WEB-INF/classes/META-INF/resources/index.html",
+					"/jar-contents/empty-file");
+			assertThatExceptionOfType(JarModeErrorException.class).isThrownBy(() -> run(war))
+				.withMessage("Duplicate jar entry 'META-INF/resources/index.html' from original location "
+						+ "'WEB-INF/classes/META-INF/resources/index.html'");
+		}
+
+		@Test
+		void shouldFailWhenLibraryAndProvidedLibraryHaveSameName() throws IOException {
+			File war = createArchive("test.war", this.manifest, null, null, null, "WEB-INF/classpath.idx",
+					"/jar-contents/war-duplicate-classpath.idx", "WEB-INF/lib/dependency-1.jar",
+					"/jar-contents/dependency-1", "WEB-INF/lib-provided/dependency-1.jar",
+					"/jar-contents/dependency-1");
+			assertThatExceptionOfType(JarModeErrorException.class).isThrownBy(() -> run(war))
+				.withMessage("Library name 'dependency-1.jar' is used by both 'WEB-INF/lib/dependency-1.jar' and "
+						+ "'WEB-INF/lib-provided/dependency-1.jar'");
 		}
 
 	}
@@ -257,6 +375,16 @@ class ExtractCommandTests extends AbstractJarModeTests {
 				.contains("test/dependencies/lib/dependency-2.jar")
 				.contains("test/snapshot-dependencies/lib/dependency-3-SNAPSHOT.jar")
 				.contains("test/application/test.jar");
+		}
+
+		@Test
+		void appliesFileTimesToCreatedDirectories() {
+			run(ExtractCommandTests.this.archive, "--layers");
+			for (String directory : List.of("test", "test/dependencies", "test/dependencies/lib",
+					"test/spring-boot-loader", "test/snapshot-dependencies", "test/snapshot-dependencies/lib",
+					"test/application")) {
+				assertThat(file(directory)).isDirectory().satisfies(ExtractCommandTests::fileTimeAttributes);
+			}
 		}
 
 		@Test
@@ -341,6 +469,38 @@ class ExtractCommandTests extends AbstractJarModeTests {
 				.doesNotContain("test/snapshot-dependencies/BOOT-INF/lib/dependency-3-SNAPSHOT.jar")
 				.doesNotContain("test/application/BOOT-INF/classes/application.properties")
 				.doesNotContain("test/spring-boot-loader/org/springframework/boot/loader/launch/JarLauncher.class");
+		}
+
+		@Test
+		void extractWhenDestinationIsFileSystemRoot() throws IOException {
+			Path layerDirectory = ExtractCommandTests.this.tempDir.toPath()
+				.resolve("root-output")
+				.resolve("dependencies")
+				.toAbsolutePath()
+				.normalize();
+			Path outputRoot = layerDirectory.getRoot();
+			String layerName = outputRoot.relativize(layerDirectory).toString().replace(File.separatorChar, '/');
+			Layers layers = new Layers() {
+
+				@Override
+				public Iterator<String> iterator() {
+					return List.of(layerName).iterator();
+				}
+
+				@Override
+				public String getLayer(String entryName) {
+					return layerName;
+				}
+
+				@Override
+				public String getApplicationLayerName() {
+					return layerName;
+				}
+
+			};
+			runCommand((context) -> new ExtractCommand(context, layers), ExtractCommandTests.this.archive,
+					"--destination", outputRoot.toString(), "--force", "--launcher", "--layers");
+			assertThat(layerDirectory.resolve("BOOT-INF/lib/dependency-1.jar")).exists();
 		}
 
 	}

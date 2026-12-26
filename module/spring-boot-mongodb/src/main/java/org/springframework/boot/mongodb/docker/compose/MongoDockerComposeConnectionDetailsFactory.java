@@ -1,27 +1,21 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.mongodb.docker.compose;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
 import com.mongodb.ConnectionString;
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.boot.docker.compose.core.RunningService;
 import org.springframework.boot.docker.compose.service.connection.DockerComposeConnectionDetailsFactory;
 import org.springframework.boot.docker.compose.service.connection.DockerComposeConnectionSource;
 import org.springframework.boot.mongodb.autoconfigure.MongoConnectionDetails;
+import org.springframework.boot.ssl.SslBundle;
 
 /**
  * {@link DockerComposeConnectionDetailsFactory} to create {@link MongoConnectionDetails}
@@ -54,30 +48,43 @@ class MongoDockerComposeConnectionDetailsFactory extends DockerComposeConnection
 
 		private final ConnectionString connectionString;
 
+		private final @Nullable SslBundle sslBundle;
+
 		MongoDockerComposeConnectionDetails(RunningService service) {
 			super(service);
+			this.sslBundle = getSslBundle(service);
 			this.connectionString = buildConnectionString(service);
 
 		}
 
 		private ConnectionString buildConnectionString(RunningService service) {
 			MongoEnvironment environment = new MongoEnvironment(service.env());
+			String username = environment.getUsername();
+			String password = environment.getPassword();
+			String database = environment.getDatabase();
 			StringBuilder builder = new StringBuilder("mongodb://");
-			if (environment.getUsername() != null) {
-				builder.append(environment.getUsername());
+			if (username != null) {
+				builder.append(encode(username));
 				builder.append(":");
-				builder.append((environment.getPassword() != null) ? environment.getPassword() : "");
+				builder.append((password != null) ? encode(password) : "");
 				builder.append("@");
 			}
 			builder.append(service.host());
 			builder.append(":");
-			builder.append(service.ports().get(MONGODB_PORT));
+			builder.append(service.ports().getTcp(MONGODB_PORT));
 			builder.append("/");
-			builder.append((environment.getDatabase() != null) ? environment.getDatabase() : "test");
-			if (environment.getUsername() != null) {
-				builder.append("?authSource=admin");
-			}
+			builder.append((database != null) ? encode(database) : "test");
+			builder.append((username != null) ? "?authSource=admin" : "");
 			return new ConnectionString(builder.toString());
+		}
+
+		private static String encode(String input) {
+			return URLEncoder.encode(input, StandardCharsets.UTF_8).replace("+", "%20");
+		}
+
+		@Override
+		public @Nullable SslBundle getSslBundle() {
+			return this.sslBundle;
 		}
 
 		@Override

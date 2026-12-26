@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.web.server.autoconfigure.servlet;
@@ -50,10 +39,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.RequestEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClient.RequestHeadersSpec;
 import org.springframework.web.filter.ForwardedHeaderFilter;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -116,29 +105,6 @@ public abstract class AbstractServletWebServerAutoConfigurationTests {
 	}
 
 	@Test
-	void forwardedHeaderFilterShouldBeConfigured() {
-		this.mockServerRunner.withPropertyValues("server.forward-headers-strategy=framework").run((context) -> {
-			assertThat(context).hasSingleBean(FilterRegistrationBean.class);
-			Filter filter = context.getBean(FilterRegistrationBean.class).getFilter();
-			assertThat(filter).isInstanceOf(ForwardedHeaderFilter.class);
-			assertThat(filter).extracting("relativeRedirects").isEqualTo(false);
-		});
-	}
-
-	@Test
-	void forwardedHeaderFilterWhenStrategyNotFilterShouldNotBeConfigured() {
-		this.mockServerRunner.withPropertyValues("server.forward-headers-strategy=native")
-			.run((context) -> assertThat(context).doesNotHaveBean(FilterRegistrationBean.class));
-	}
-
-	@Test
-	void forwardedHeaderFilterWhenFilterAlreadyRegisteredShouldBackOff() {
-		this.mockServerRunner.withUserConfiguration(ForwardedHeaderFilterConfiguration.class)
-			.withPropertyValues("server.forward-headers-strategy=framework")
-			.run((context) -> assertThat(context).hasSingleBean(FilterRegistrationBean.class));
-	}
-
-	@Test
 	void cookieSameSiteSuppliersAreApplied() {
 		this.mockServerRunner.withUserConfiguration(CookieSameSiteSupplierConfiguration.class).run((context) -> {
 			ConfigurableServletWebServerFactory webServerFactory = context
@@ -166,16 +132,44 @@ public abstract class AbstractServletWebServerAutoConfigurationTests {
 				WebServer webServer = ((WebServerApplicationContext) context.getSourceApplicationContext())
 					.getWebServer();
 				int port = webServer.getPort();
-				RestTemplate rest = new RestTemplate();
-				RequestEntity<Void> request = RequestEntity.get("http://localhost:" + port)
+				RestClient rest = RestClient.create();
+				RequestHeadersSpec<?> requestSpec = rest.get()
+					.uri("http://localhost:" + port)
 					.header("Upgrade", "websocket")
 					.header("Connection", "upgrade")
 					.header("Sec-WebSocket-Version", "13")
-					.header("Sec-WebSocket-Key", "key")
-					.build();
+					.header("Sec-WebSocket-Key", "key");
 				assertThatExceptionOfType(HttpClientErrorException.Unauthorized.class)
-					.isThrownBy(() -> rest.exchange(request, Void.class));
+					.isThrownBy(() -> requestSpec.retrieve().toBodilessEntity());
 			});
+	}
+
+	@Test
+	void forwardedHeaderFilterShouldBeConfigured() {
+		this.mockServerRunner.withPropertyValues("server.request.header.forwarded.strategy=framework")
+			.run((context) -> {
+				assertThat(context).hasSingleBean(FilterRegistrationBean.class);
+				Filter filter = context.getBean(FilterRegistrationBean.class).getFilter();
+				assertThat(filter).isInstanceOf(ForwardedHeaderFilter.class);
+				assertThat(filter).extracting("relativeRedirects").isEqualTo(defaultRelativeRedirects());
+			});
+	}
+
+	protected boolean defaultRelativeRedirects() {
+		return false;
+	}
+
+	@Test
+	void forwardedHeaderFilterWhenStrategyNotFilterShouldNotBeConfigured() {
+		this.mockServerRunner.withPropertyValues("server.request.header.forwarded.strategy=web-server")
+			.run((context) -> assertThat(context).doesNotHaveBean(FilterRegistrationBean.class));
+	}
+
+	@Test
+	void forwardedHeaderFilterWhenFilterAlreadyRegisteredShouldBackOff() {
+		this.mockServerRunner.withUserConfiguration(ForwardedHeaderFilterConfiguration.class)
+			.withPropertyValues("server.request.header.forwarded.strategy=framework")
+			.run((context) -> assertThat(context).hasSingleBean(FilterRegistrationBean.class));
 	}
 
 	@Configuration(proxyBeanMethods = false)
@@ -213,7 +207,7 @@ public abstract class AbstractServletWebServerAutoConfigurationTests {
 
 		@Bean
 		FilterRegistrationBean<ForwardedHeaderFilter> testForwardedHeaderFilter() {
-			ForwardedHeaderFilter filter = new ForwardedHeaderFilter();
+			ForwardedHeaderFilter filter = new ForwardedHeaderFilter(false);
 			return new FilterRegistrationBean<>(filter);
 		}
 

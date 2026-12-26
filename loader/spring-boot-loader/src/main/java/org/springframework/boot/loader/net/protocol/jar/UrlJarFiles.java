@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.loader.net.protocol.jar;
@@ -31,6 +20,7 @@ import java.util.jar.JarFile;
  * instances.
  *
  * @author Phillip Webb
+ * @author Sharan Bharmshetty
  */
 class UrlJarFiles {
 
@@ -51,6 +41,20 @@ class UrlJarFiles {
 	 */
 	UrlJarFiles(UrlJarFileFactory factory) {
 		this.factory = factory;
+	}
+
+	JarFile getOrCreateAndCache(String jarFileSpec, boolean runtimeRef) throws IOException {
+		JarFileUrlKey jarFileUrlKey = new JarFileUrlKey("jar", "", -1, jarFileSpec, runtimeRef);
+		JarFile jarFile = this.cache.get(jarFileUrlKey);
+		if (jarFile == null) {
+			URL jarFileUrl = new URL(jarFileSpec);
+			if (runtimeRef) {
+				jarFileUrl = new URL(jarFileUrl, "#runtime");
+			}
+			jarFile = this.factory.createJarFile(jarFileUrl, this::onClose);
+			this.cache.putIfAbsent(jarFileUrlKey, jarFile, jarFileUrl);
+		}
+		return jarFile;
 	}
 
 	/**
@@ -154,9 +158,17 @@ class UrlJarFiles {
 		 * @return the cached {@link JarFile} or {@code null}
 		 */
 		JarFile get(URL jarFileUrl) {
-			JarFileUrlKey urlKey = new JarFileUrlKey(jarFileUrl);
+			return get(new JarFileUrlKey(jarFileUrl));
+		}
+
+		/**
+		 * Get a {@link JarFile} from the cache given a jar file URL key.
+		 * @param jarFileUrlKey the jar file URL key
+		 * @return the cached {@link JarFile} or {@code null}
+		 */
+		JarFile get(JarFileUrlKey jarFileUrlKey) {
 			synchronized (this) {
-				return this.jarFileUrlToJarFile.get(urlKey);
+				return this.jarFileUrlToJarFile.get(jarFileUrlKey);
 			}
 		}
 
@@ -180,11 +192,23 @@ class UrlJarFiles {
 		 * they were already there
 		 */
 		boolean putIfAbsent(URL jarFileUrl, JarFile jarFile) {
-			JarFileUrlKey urlKey = new JarFileUrlKey(jarFileUrl);
+			return putIfAbsent(new JarFileUrlKey(jarFileUrl), jarFile, jarFileUrl);
+		}
+
+		/**
+		 * Put the given jar file URL and jar file into the cache if they aren't already
+		 * there.
+		 * @param jarFileUrlKey the jar file URL key
+		 * @param jarFileUrl the jar file URL
+		 * @param jarFile the jar file
+		 * @return {@code true} if the items were added to the cache or {@code false} if
+		 * they were already there
+		 */
+		boolean putIfAbsent(JarFileUrlKey jarFileUrlKey, JarFile jarFile, URL jarFileUrl) {
 			synchronized (this) {
-				JarFile cached = this.jarFileUrlToJarFile.get(urlKey);
+				JarFile cached = this.jarFileUrlToJarFile.get(jarFileUrlKey);
 				if (cached == null) {
-					this.jarFileUrlToJarFile.put(urlKey, jarFile);
+					this.jarFileUrlToJarFile.put(jarFileUrlKey, jarFile);
 					this.jarFileToJarFileUrl.put(jarFile, jarFileUrl);
 					return true;
 				}

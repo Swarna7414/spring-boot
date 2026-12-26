@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jetty;
@@ -31,7 +20,7 @@ import org.eclipse.jetty.server.Handler;
 import org.eclipse.jetty.server.NetworkConnector;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.handler.ContextHandler;
-import org.eclipse.jetty.server.handler.StatisticsHandler;
+import org.eclipse.jetty.server.handler.GracefulHandler;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.boot.jetty.reactive.JettyReactiveWebServerFactory;
@@ -94,23 +83,26 @@ public class JettyWebServer implements WebServer {
 	}
 
 	private @Nullable GracefulShutdown createGracefulShutdown(Server server) {
-		StatisticsHandler statisticsHandler = findStatisticsHandler(server);
-		if (statisticsHandler == null) {
+		GracefulHandler gracefulHandler = findGracefulHandler(server);
+		if (gracefulHandler == null) {
 			return null;
 		}
-		return new GracefulShutdown(server, statisticsHandler::getRequestsActive);
+		return new GracefulShutdown(server,
+				() -> (int) Math.min(
+						gracefulHandler.getCurrentRequestCount() + gracefulHandler.getCurrentStreamWrapperCount(),
+						Integer.MAX_VALUE));
 	}
 
-	private @Nullable StatisticsHandler findStatisticsHandler(Server server) {
-		return findStatisticsHandler(server.getHandler());
+	private @Nullable GracefulHandler findGracefulHandler(Server server) {
+		return findGracefulHandler(server.getHandler());
 	}
 
-	private @Nullable StatisticsHandler findStatisticsHandler(Handler handler) {
-		if (handler instanceof StatisticsHandler statisticsHandler) {
-			return statisticsHandler;
+	private @Nullable GracefulHandler findGracefulHandler(Handler handler) {
+		if (handler instanceof GracefulHandler gracefulHandler) {
+			return gracefulHandler;
 		}
 		if (handler instanceof Handler.Wrapper handlerWrapper) {
-			return findStatisticsHandler(handlerWrapper.getHandler());
+			return findGracefulHandler(handlerWrapper.getHandler());
 		}
 		return null;
 	}
@@ -148,6 +140,9 @@ public class JettyWebServer implements WebServer {
 		synchronized (this.monitor) {
 			if (this.started) {
 				return;
+			}
+			if (this.gracefulShutdown != null) {
+				this.gracefulShutdown.reset();
 			}
 			this.server.setConnectors(this.connectors);
 			if (!this.autoStart) {

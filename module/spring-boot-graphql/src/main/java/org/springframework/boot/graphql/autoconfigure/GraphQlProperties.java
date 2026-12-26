@@ -1,23 +1,13 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.graphql.autoconfigure;
 
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
@@ -70,6 +60,11 @@ public class GraphQlProperties {
 		 */
 		private String path = "/graphql";
 
+		/**
+		 * HTTP methods supported to make GraphQL requests.
+		 */
+		private Set<String> methods = Set.of("POST");
+
 		private final Sse sse = new Sse();
 
 		public String getPath() {
@@ -78,6 +73,14 @@ public class GraphQlProperties {
 
 		public void setPath(String path) {
 			this.path = path;
+		}
+
+		public Set<String> getMethods() {
+			return this.methods;
+		}
+
+		public void setMethods(Set<String> methods) {
+			this.methods = methods;
 		}
 
 		public Sse getSse() {
@@ -91,12 +94,12 @@ public class GraphQlProperties {
 		/**
 		 * Locations of GraphQL schema files.
 		 */
-		private String[] locations = new String[] { "classpath:graphql/**/" };
+		private String[] locations = { "classpath:graphql/**/" };
 
 		/**
 		 * File extensions for GraphQL schema files.
 		 */
-		private String[] fileExtensions = new String[] { ".graphqls", ".gqls" };
+		private String[] fileExtensions = { ".graphqls", ".gqls" };
 
 		/**
 		 * Locations of additional, individual schema files to parse.
@@ -244,8 +247,7 @@ public class GraphQlProperties {
 		private @Nullable String path;
 
 		/**
-		 * Time within which the initial {@code CONNECTION_INIT} type message must be
-		 * received.
+		 * Time within which the initial CONNECTION_INIT type message must be received.
 		 */
 		private Duration connectionInitTimeout = Duration.ofSeconds(60);
 
@@ -309,6 +311,11 @@ public class GraphQlProperties {
 		 */
 		private @Nullable Duration timeout;
 
+		/**
+		 * HTTP methods supported to establish a GraphQL SSE connection.
+		 */
+		private Set<String> methods = Set.of("POST");
+
 		public @Nullable Duration getKeepAlive() {
 			return this.keepAlive;
 		}
@@ -323,6 +330,14 @@ public class GraphQlProperties {
 
 		public void setTimeout(@Nullable Duration timeout) {
 			this.timeout = timeout;
+		}
+
+		public Set<String> getMethods() {
+			return this.methods;
+		}
+
+		public void setMethods(Set<String> methods) {
+			this.methods = methods;
 		}
 
 	}

@@ -1,22 +1,10 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.hibernate.autoconfigure;
 
-import java.io.File;
 import java.io.IOException;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -67,31 +55,30 @@ import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.TestAutoConfigurationPackage;
+import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
 import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.hibernate.SpringImplicitNamingStrategy;
-import org.springframework.boot.hibernate.SpringJtaPlatform;
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfigurationTests.JpaUsingApplicationListenerConfiguration.EventCapturingApplicationListener;
-import org.springframework.boot.hibernate.autoconfigure.HibernateJpaConfiguration.Hibernate72RuntimeHints;
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaConfiguration.HibernateRuntimeHints;
+import org.springframework.boot.hibernate.autoconfigure.mapping.NonAnnotatedEntity;
+import org.springframework.boot.hibernate.autoconfigure.test.city.City;
+import org.springframework.boot.hibernate.autoconfigure.test.country.Country;
 import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceInitializationAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.XADataSourceAutoConfiguration;
 import org.springframework.boot.jpa.EntityManagerFactoryBuilder;
+import org.springframework.boot.jpa.autoconfigure.BootstrapExecutorRequiredException;
 import org.springframework.boot.jpa.autoconfigure.EntityManagerFactoryBuilderCustomizer;
 import org.springframework.boot.jpa.autoconfigure.JpaBaseConfiguration;
 import org.springframework.boot.jpa.autoconfigure.JpaProperties;
-import org.springframework.boot.jpa.autoconfigure.hibernate.mapping.NonAnnotatedEntity;
-import org.springframework.boot.jpa.autoconfigure.test.city.City;
-import org.springframework.boot.jpa.autoconfigure.test.country.Country;
 import org.springframework.boot.liquibase.autoconfigure.LiquibaseAutoConfiguration;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.ContextConsumer;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
-import org.springframework.boot.testsupport.BuildOutput;
 import org.springframework.boot.testsupport.classpath.resources.WithResource;
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
 import org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizationAutoConfiguration;
@@ -104,12 +91,15 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.context.event.ContextRefreshedEvent;
+import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.SQLExceptionTranslator;
 import org.springframework.jdbc.support.SQLStateSQLExceptionTranslator;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.JpaVendorAdapter;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+import org.springframework.orm.jpa.hibernate.ConfigurableJtaPlatform;
 import org.springframework.orm.jpa.persistenceunit.DefaultPersistenceUnitManager;
 import org.springframework.orm.jpa.persistenceunit.ManagedClassNameFilter;
 import org.springframework.orm.jpa.persistenceunit.PersistenceManagedTypes;
@@ -127,7 +117,7 @@ import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.Mockito.mock;
 
 /**
- * Base for JPA tests and tests for {@link JpaBaseConfiguration}.
+ * Test for {@link HibernateJpaAutoConfiguration} and {@link JpaBaseConfiguration}.
  *
  * @author Phillip Webb
  * @author Dave Syer
@@ -141,8 +131,7 @@ import static org.mockito.Mockito.mock;
 class HibernateJpaAutoConfigurationTests {
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
-		.withPropertyValues("spring.datasource.generate-unique-name=true",
-				"spring.jta.log-dir=" + new File(new BuildOutput(getClass()).getRootLocation(), "transaction-logs"))
+		.withPropertyValues("spring.datasource.generate-unique-name=true")
 		.withUserConfiguration(TestConfiguration.class)
 		.withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class, TransactionAutoConfiguration.class,
 				TransactionManagerCustomizationAutoConfiguration.class, DataSourceInitializationAutoConfiguration.class,
@@ -246,6 +235,68 @@ class HibernateJpaAutoConfigurationTests {
 			.withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class,
 					TransactionAutoConfiguration.class, HibernateJpaAutoConfiguration.class))
 			.run((context) -> assertThat(context).doesNotHaveBean(OpenEntityManagerInViewInterceptor.class));
+	}
+
+	@Test
+	void whenBackgroundBootstrappingAndSingleAsyncTaskExecutorConfiguresBackgroundExecutor() {
+		this.contextRunner.withPropertyValues("spring.jpa.bootstrap=async")
+			.withUserConfiguration(SingleAsyncTaskExecutorConfiguration.class)
+			.run((context) -> assertThat(
+					context.getBean(LocalContainerEntityManagerFactoryBean.class).getBootstrapExecutor())
+				.isInstanceOf(SimpleAsyncTaskExecutor.class));
+	}
+
+	@Test
+	void whenBackgroundBootstrappingAndApplicationTaskExecutorConfiguresBackgroundExecutor() {
+		this.contextRunner.withPropertyValues("spring.jpa.bootstrap=async")
+			.withUserConfiguration(MultipleAsyncTaskExecutorsConfiguration.class,
+					ApplicationTaskExecutorConfiguration.class)
+			.run((context) -> assertThat(
+					context.getBean(LocalContainerEntityManagerFactoryBean.class).getBootstrapExecutor())
+				.isSameAs(context.getBean(TaskExecutionAutoConfiguration.APPLICATION_TASK_EXECUTOR_BEAN_NAME)));
+	}
+
+	@Test
+	void whenBackgroundBootstrappingAndMissingTaskExecutorThrowsException() {
+		this.contextRunner.withPropertyValues("spring.jpa.bootstrap=async")
+			.run((context) -> assertThat(context).getFailure()
+				.rootCause()
+				.isInstanceOf(BootstrapExecutorRequiredException.class)
+				.message()
+				.contains("bootstrap executor is required when 'spring.jpa.bootstrap' is set to 'async'"));
+	}
+
+	@Test
+	void whenBackgroundBootstrappingAndMultipleTaskExecutorThrowsException() {
+		this.contextRunner.withPropertyValues("spring.jpa.bootstrap=async")
+			.withUserConfiguration(MultipleAsyncTaskExecutorsConfiguration.class)
+			.run((context) -> assertThat(context).getFailure()
+				.rootCause()
+				.isInstanceOf(BootstrapExecutorRequiredException.class)
+				.message()
+				.contains("bootstrap executor is required when 'spring.jpa.bootstrap' is set to 'async'"));
+	}
+
+	@Test
+	void whenBackgroundBootstrappingAndCustomizedBackgroundExecutorThrowsException() {
+		this.contextRunner.withPropertyValues("spring.jpa.bootstrap=async")
+			.withBean(EntityManagerFactoryBuilderCustomizer.class, this::bootstrapExecutorCustomizer)
+			.run((context) -> assertThat(
+					context.getBean(LocalContainerEntityManagerFactoryBean.class).getBootstrapExecutor())
+				.isInstanceOf(SimpleAsyncTaskExecutor.class));
+	}
+
+	private EntityManagerFactoryBuilderCustomizer bootstrapExecutorCustomizer() {
+		return (builder) -> builder.setBootstrapExecutor(new SimpleAsyncTaskExecutor());
+	}
+
+	@Test
+	void whenAsyncTaskExecutorIsDefinedInJpaDependentConfigurationDoesNotFail() {
+		this.contextRunner.withUserConfiguration(TaskExecutorDependingOnEntityManagerFactoryConfiguration.class)
+			.run((context) -> {
+				assertThat(context).hasNotFailed();
+				assertThat(context).hasSingleBean(EntityManagerFactory.class).hasSingleBean(AsyncTaskExecutor.class);
+			});
 	}
 
 	@Test
@@ -548,7 +599,7 @@ class HibernateJpaAutoConfigurationTests {
 	@Test
 	void jtaDefaultPlatform() {
 		this.contextRunner.withUserConfiguration(JtaTransactionManagerConfiguration.class)
-			.run(assertJtaPlatform(SpringJtaPlatform.class));
+			.run(assertJtaPlatform(ConfigurableJtaPlatform.class));
 	}
 
 	@Test
@@ -623,6 +674,38 @@ class HibernateJpaAutoConfigurationTests {
 	}
 
 	@Test
+	void providerDisablesAutoCommitIsConfiguredWhenBuilderDataSourceHasAutoCommitDisabled() {
+		this.contextRunner
+			.withPropertyValues("spring.datasource.type:" + HikariDataSource.class.getName(),
+					"spring.datasource.hikari.auto-commit:true", "spring.jpa.hibernate.ddl-auto:none")
+			.run((context) -> {
+				HikariDataSource customDataSource = new HikariDataSource();
+				customDataSource.setAutoCommit(false);
+				Map<String, Object> jpaProperties = context.getBean(EntityManagerFactoryBuilder.class)
+					.dataSource(customDataSource)
+					.build()
+					.getJpaPropertyMap();
+				assertThat(jpaProperties).contains(entry("hibernate.connection.provider_disables_autocommit", "true"));
+			});
+	}
+
+	@Test
+	void providerDisablesAutoCommitIsNotConfiguredWhenBuilderDataSourceHasAutoCommitEnabled() {
+		this.contextRunner
+			.withPropertyValues("spring.datasource.type:" + HikariDataSource.class.getName(),
+					"spring.datasource.hikari.auto-commit:false", "spring.jpa.hibernate.ddl-auto:none")
+			.run((context) -> {
+				HikariDataSource customDataSource = new HikariDataSource();
+				customDataSource.setAutoCommit(true);
+				Map<String, Object> jpaProperties = context.getBean(EntityManagerFactoryBuilder.class)
+					.dataSource(customDataSource)
+					.build()
+					.getJpaPropertyMap();
+				assertThat(jpaProperties).doesNotContainKeys("hibernate.connection.provider_disables_autocommit");
+			});
+	}
+
+	@Test
 	void providerDisablesAutoCommitIsNotConfiguredIfPropertyIsSet() {
 		this.contextRunner
 			.withPropertyValues("spring.datasource.type:" + HikariDataSource.class.getName(),
@@ -655,7 +738,7 @@ class HibernateJpaAutoConfigurationTests {
 									 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
 									 xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/persistence/orm https://www.oracle.com/webfolder/technetwork/jsc/xml/ns/persistence/orm_2_1.xsd"
 									 version="2.1">
-						<entity class="org.springframework.boot.jpa.autoconfigure.hibernate.mapping.NonAnnotatedEntity">
+						<entity class="org.springframework.boot.hibernate.autoconfigure.mapping.NonAnnotatedEntity">
 							<table name="NON_ANNOTATED"/>
 							<attributes>
 								<id name="id">
@@ -739,6 +822,13 @@ class HibernateJpaAutoConfigurationTests {
 	}
 
 	@Test
+	void beanContainerIsConfiguredByDefault() {
+		this.contextRunner.run((context) -> assertThat(
+				context.getBean(LocalContainerEntityManagerFactoryBean.class).getJpaPropertyMap())
+			.containsKey(ManagedBeanSettings.BEAN_CONTAINER));
+	}
+
+	@Test
 	@WithResource(name = "city.sql",
 			content = "INSERT INTO CITY (ID, NAME, STATE, COUNTRY, MAP) values (2000, 'Washington', 'DC', 'US', 'Google')")
 	void eventListenerCanBeRegisteredAsBeans() {
@@ -752,12 +842,6 @@ class HibernateJpaAutoConfigurationTests {
 				assertThat(context).hasSingleBean(City.class);
 				assertThat(context.getBean(City.class).getName()).isEqualTo("Washington");
 			});
-	}
-
-	@Test
-	void hibernatePropertiesCustomizerCanDisableBeanContainer() {
-		this.contextRunner.withUserConfiguration(DisableBeanContainerConfiguration.class)
-			.run((context) -> assertThat(context).doesNotHaveBean(City.class));
 	}
 
 	@Test
@@ -889,24 +973,6 @@ class HibernateJpaAutoConfigurationTests {
 				.onType(noJtaPlatformClass)
 				.withMemberCategories(MemberCategory.INVOKE_DECLARED_CONSTRUCTORS)).accepts(hints);
 		}
-	}
-
-	@Test
-	void registersHintsForHibernate72() {
-		RuntimeHints hints = new RuntimeHints();
-		new Hibernate72RuntimeHints().registerHints(hints, getClass().getClassLoader());
-		assertThat(RuntimeHintsPredicates.reflection()
-			.onType(TypeReference.of("org.hibernate.action.internal.ActionLogging_$logger"))
-			.withMemberCategories(MemberCategory.INVOKE_DECLARED_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS))
-			.accepts(hints);
-		assertThat(RuntimeHintsPredicates.reflection()
-			.onType(TypeReference.of("org.hibernate.event.spi.PreFlushEventListener"))
-			.withMemberCategories(MemberCategory.INVOKE_DECLARED_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS))
-			.accepts(hints);
-		assertThat(RuntimeHintsPredicates.reflection()
-			.onType(TypeReference.of("org.hibernate.boot.models.annotations.internal.EmbeddedTableAnnotation"))
-			.withMemberCategories(MemberCategory.INVOKE_DECLARED_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS))
-			.accepts(hints);
 	}
 
 	@Test
@@ -1277,16 +1343,6 @@ class HibernateJpaAutoConfigurationTests {
 
 	}
 
-	@Configuration(proxyBeanMethods = false)
-	static class DisableBeanContainerConfiguration {
-
-		@Bean
-		HibernatePropertiesCustomizer disableBeanContainerHibernatePropertiesCustomizer() {
-			return (hibernateProperties) -> hibernateProperties.remove(ManagedBeanSettings.BEAN_CONTAINER);
-		}
-
-	}
-
 	public static class TestJtaPlatform implements JtaPlatform {
 
 		@Override
@@ -1407,6 +1463,54 @@ class HibernateJpaAutoConfigurationTests {
 			jtaTransactionManager.setUserTransaction(mock(UserTransaction.class));
 			jtaTransactionManager.setTransactionManager(mock(TransactionManager.class));
 			return jtaTransactionManager;
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class SingleAsyncTaskExecutorConfiguration {
+
+		@Bean
+		SimpleAsyncTaskExecutor exampleTaskExecutor() {
+			return new SimpleAsyncTaskExecutor();
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class MultipleAsyncTaskExecutorsConfiguration {
+
+		@Bean
+		SimpleAsyncTaskExecutor exampleTaskExecutor1() {
+			return new SimpleAsyncTaskExecutor();
+		}
+
+		@Bean
+		SimpleAsyncTaskExecutor exampleTaskExecutor2() {
+			return new SimpleAsyncTaskExecutor();
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class ApplicationTaskExecutorConfiguration {
+
+		@Bean
+		SimpleAsyncTaskExecutor applicationTaskExecutor() {
+			return new SimpleAsyncTaskExecutor();
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class TaskExecutorDependingOnEntityManagerFactoryConfiguration {
+
+		TaskExecutorDependingOnEntityManagerFactoryConfiguration(EntityManagerFactory entityManagerFactory) {
+		}
+
+		@Bean
+		SimpleAsyncTaskExecutor exampleTaskExecutor() {
+			return new SimpleAsyncTaskExecutor();
 		}
 
 	}

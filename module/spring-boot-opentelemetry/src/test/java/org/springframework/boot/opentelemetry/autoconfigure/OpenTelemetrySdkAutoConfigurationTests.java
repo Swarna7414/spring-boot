@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.opentelemetry.autoconfigure;
@@ -178,6 +167,57 @@ class OpenTelemetrySdkAutoConfigurationTests {
 			OpenTelemetry openTelemetry = context.getBean(OpenTelemetry.class);
 			assertThat(openTelemetry.getMeterProvider()).isNotNull();
 		});
+	}
+
+	@Test
+	void whenOpenTelemetryIsDisabledStillProvidesOpenTelemetrySdk() {
+		this.contextRunner.withPropertyValues("management.opentelemetry.enabled=false").run((context) -> {
+			assertThat(context).hasSingleBean(OpenTelemetrySdk.class);
+			assertThat(context).hasBean("disabledOpenTelemetrySdk");
+		});
+	}
+
+	@Test
+	void whenOpenTelemetryIsDisabledStillConfiguresPropagators() {
+		this.contextRunner.withPropertyValues("management.opentelemetry.enabled=false")
+			.withBean(ContextPropagators.class, ContextPropagators::noop)
+			.run((context) -> {
+				OpenTelemetry openTelemetry = context.getBean(OpenTelemetry.class);
+				assertThat(openTelemetry.getPropagators()).isNotNull();
+			});
+	}
+
+	@Test
+	void whenOpenTelemetryIsDisabledDoesNotUseTracerProvider() {
+		SdkTracerProvider tracerProvider = SdkTracerProvider.builder().build();
+		this.contextRunner.withPropertyValues("management.opentelemetry.enabled=false")
+			.withBean(SdkTracerProvider.class, () -> tracerProvider)
+			.run((context) -> {
+				OpenTelemetrySdk openTelemetry = context.getBean(OpenTelemetrySdk.class);
+				assertThat(openTelemetry.getSdkTracerProvider()).isNotSameAs(tracerProvider);
+			});
+	}
+
+	@Test
+	void whenOpenTelemetryIsDisabledDoesNotUseLoggerProvider() {
+		SdkLoggerProvider loggerProvider = SdkLoggerProvider.builder().build();
+		this.contextRunner.withPropertyValues("management.opentelemetry.enabled=false")
+			.withBean(SdkLoggerProvider.class, () -> loggerProvider)
+			.run((context) -> {
+				OpenTelemetrySdk openTelemetry = context.getBean(OpenTelemetrySdk.class);
+				assertThat(openTelemetry.getSdkLoggerProvider()).isNotSameAs(loggerProvider);
+			});
+	}
+
+	@Test
+	void whenOpenTelemetryIsDisabledDoesNotUseMeterProvider() {
+		SdkMeterProvider meterProvider = SdkMeterProvider.builder().build();
+		this.contextRunner.withPropertyValues("management.opentelemetry.enabled=false")
+			.withBean(SdkMeterProvider.class, () -> meterProvider)
+			.run((context) -> {
+				OpenTelemetrySdk openTelemetry = context.getBean(OpenTelemetrySdk.class);
+				assertThat(openTelemetry.getSdkMeterProvider()).isNotSameAs(meterProvider);
+			});
 	}
 
 	@Configuration(proxyBeanMethods = false)

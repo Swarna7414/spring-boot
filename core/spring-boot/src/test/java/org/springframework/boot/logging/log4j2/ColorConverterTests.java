@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.logging.log4j2;
@@ -174,6 +163,76 @@ class ColorConverterTests {
 	}
 
 	@Test
+	void bold() {
+		StringBuilder output = new StringBuilder();
+		newConverter("bold").format(this.event, output);
+		assertThat(output).hasToString("\033[1min\033[0;39m");
+	}
+
+	@Test
+	void italic() {
+		StringBuilder output = new StringBuilder();
+		newConverter("italic").format(this.event, output);
+		assertThat(output).hasToString("\033[3min\033[0;39m");
+	}
+
+	@Test
+	void underline() {
+		StringBuilder output = new StringBuilder();
+		newConverter("underline").format(this.event, output);
+		assertThat(output).hasToString("\033[4min\033[0;39m");
+	}
+
+	@Test
+	void reverse() {
+		StringBuilder output = new StringBuilder();
+		newConverter("reverse").format(this.event, output);
+		assertThat(output).hasToString("\033[7min\033[0;39m");
+	}
+
+	@Test
+	void bgRed() {
+		StringBuilder output = new StringBuilder();
+		newConverter("bg_red").format(this.event, output);
+		assertThat(output).hasToString("\033[41min\033[0;39m");
+	}
+
+	@Test
+	void bgGreen() {
+		StringBuilder output = new StringBuilder();
+		newConverter("bg_green").format(this.event, output);
+		assertThat(output).hasToString("\033[42min\033[0;39m");
+	}
+
+	@Test
+	void bgYellow() {
+		StringBuilder output = new StringBuilder();
+		newConverter("bg_yellow").format(this.event, output);
+		assertThat(output).hasToString("\033[43min\033[0;39m");
+	}
+
+	@Test
+	void bgBlue() {
+		StringBuilder output = new StringBuilder();
+		newConverter("bg_blue").format(this.event, output);
+		assertThat(output).hasToString("\033[44min\033[0;39m");
+	}
+
+	@Test
+	void bgBrightRed() {
+		StringBuilder output = new StringBuilder();
+		newConverter("bg_bright_red").format(this.event, output);
+		assertThat(output).hasToString("\033[101min\033[0;39m");
+	}
+
+	@Test
+	void multipleStyles() {
+		StringBuilder output = new StringBuilder();
+		newConverter("bold, red").format(this.event, output);
+		assertThat(output).hasToString("\033[1;31min\033[0;39m");
+	}
+
+	@Test
 	void highlightFatal() {
 		this.event.setLevel(Level.FATAL);
 		StringBuilder output = new StringBuilder();
@@ -213,8 +272,10 @@ class ColorConverterTests {
 		assertThat(output).hasToString("\033[32min\033[0;39m");
 	}
 
-	private ColorConverter newConverter(@Nullable String styling) {
-		ColorConverter converter = ColorConverter.newInstance(null, new String[] { this.in, styling });
+	private ColorConverter newConverter(@Nullable String additionalOptions) {
+		String[] options = (additionalOptions != null) ? new String[] { this.in, additionalOptions }
+				: new String[] { this.in };
+		ColorConverter converter = ColorConverter.newInstance(null, options);
 		assertThat(converter).isNotNull();
 		return converter;
 	}

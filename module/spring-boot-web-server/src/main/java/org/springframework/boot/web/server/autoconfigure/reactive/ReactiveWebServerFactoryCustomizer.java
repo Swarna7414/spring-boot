@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.web.server.autoconfigure.reactive;
@@ -22,8 +11,10 @@ import org.springframework.boot.context.properties.PropertyMapper;
 import org.springframework.boot.ssl.SslBundles;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.boot.web.server.autoconfigure.ServerPropertyAdapters;
 import org.springframework.boot.web.server.reactive.ConfigurableReactiveWebServerFactory;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
 
 /**
  * {@link WebServerFactoryCustomizer} to apply {@link ServerProperties} to reactive
@@ -37,6 +28,8 @@ import org.springframework.core.Ordered;
 public class ReactiveWebServerFactoryCustomizer
 		implements WebServerFactoryCustomizer<ConfigurableReactiveWebServerFactory>, Ordered {
 
+	private final @Nullable Environment environment;
+
 	private final ServerProperties serverProperties;
 
 	private final @Nullable SslBundles sslBundles;
@@ -44,7 +37,10 @@ public class ReactiveWebServerFactoryCustomizer
 	/**
 	 * Create a new {@link ReactiveWebServerFactoryCustomizer} instance.
 	 * @param serverProperties the server properties
+	 * @deprecated since 4.2.0 for removal in 4.4.0 in favor of
+	 * {@link #ReactiveWebServerFactoryCustomizer(Environment, ServerProperties, SslBundles)}
 	 */
+	@Deprecated(since = "4.2.0", forRemoval = true)
 	public ReactiveWebServerFactoryCustomizer(ServerProperties serverProperties) {
 		this(serverProperties, null);
 	}
@@ -53,9 +49,26 @@ public class ReactiveWebServerFactoryCustomizer
 	 * Create a new {@link ReactiveWebServerFactoryCustomizer} instance.
 	 * @param serverProperties the server properties
 	 * @param sslBundles the SSL bundles
-	 * @since 4.0.0
+	 * @deprecated since 4.2.0 for removal in 4.4.0 in favor of
+	 * {@link #ReactiveWebServerFactoryCustomizer(Environment, ServerProperties, SslBundles)}
 	 */
+	@Deprecated(since = "4.2.0", forRemoval = true)
 	public ReactiveWebServerFactoryCustomizer(ServerProperties serverProperties, @Nullable SslBundles sslBundles) {
+		this.environment = null;
+		this.serverProperties = serverProperties;
+		this.sslBundles = sslBundles;
+	}
+
+	/**
+	 * Create a new {@link ReactiveWebServerFactoryCustomizer} instance.
+	 * @param environment the environment
+	 * @param serverProperties the server properties
+	 * @param sslBundles the SSL bundles
+	 * @since 4.2.0
+	 */
+	public ReactiveWebServerFactoryCustomizer(Environment environment, ServerProperties serverProperties,
+			@Nullable SslBundles sslBundles) {
+		this.environment = environment;
 		this.serverProperties = serverProperties;
 		this.sslBundles = sslBundles;
 	}
@@ -73,6 +86,9 @@ public class ReactiveWebServerFactoryCustomizer
 		map.from(this.serverProperties::getSsl).to(factory::setSsl);
 		map.from(this.serverProperties::getCompression).to(factory::setCompression);
 		map.from(this.serverProperties::getHttp2).to(factory::setHttp2);
+		map.from(this.serverProperties)
+			.as(ServerPropertyAdapters.webServerForwardedRequestHeaders(this.environment))
+			.to(factory::setForwardedRequestHeaders);
 		map.from(this.serverProperties.getShutdown()).to(factory::setShutdown);
 		map.from(() -> this.sslBundles).to(factory::setSslBundles);
 	}

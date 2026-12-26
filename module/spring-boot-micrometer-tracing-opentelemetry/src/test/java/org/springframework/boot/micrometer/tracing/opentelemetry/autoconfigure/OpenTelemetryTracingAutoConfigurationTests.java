@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure;
@@ -24,9 +13,13 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 
 import io.micrometer.tracing.SpanCustomizer;
 import io.micrometer.tracing.Tracer.SpanInScope;
+import io.micrometer.tracing.handler.PropagatingReceiverTracingObservationHandler;
+import io.micrometer.tracing.handler.PropagatingSenderTracingObservationHandler;
+import io.micrometer.tracing.otel.bridge.BaggageTaggingSpanProcessor;
 import io.micrometer.tracing.otel.bridge.EventListener;
 import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
 import io.micrometer.tracing.otel.bridge.OtelPropagator;
@@ -36,17 +29,22 @@ import io.micrometer.tracing.otel.bridge.OtelTracer.EventPublisher;
 import io.micrometer.tracing.otel.bridge.Slf4JBaggageEventListener;
 import io.micrometer.tracing.otel.bridge.Slf4JEventListener;
 import io.micrometer.tracing.otel.propagation.BaggageTextMapPropagator;
+import io.micrometer.tracing.propagation.Propagator;
+import io.opentelemetry.api.baggage.Baggage;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.MeterProvider;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
+import io.opentelemetry.context.Scope;
 import io.opentelemetry.context.propagation.ContextPropagators;
 import io.opentelemetry.context.propagation.TextMapPropagator;
+import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.extension.trace.propagation.B3Propagator;
 import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.resources.Resource;
+import io.opentelemetry.sdk.trace.ReadableSpan;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.SpanLimits;
 import io.opentelemetry.sdk.trace.SpanProcessor;
@@ -58,11 +56,13 @@ import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.Mockito;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.micrometer.observation.autoconfigure.ObservationAutoConfiguration;
 import org.springframework.boot.micrometer.tracing.autoconfigure.MicrometerTracingAutoConfiguration;
+import org.springframework.boot.micrometer.tracing.brave.autoconfigure.BraveAutoConfiguration;
+import org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure.otlp.OtlpTracingAutoConfiguration;
+import org.springframework.boot.opentelemetry.autoconfigure.OpenTelemetrySdkAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.testsupport.classpath.ForkedClassPath;
@@ -76,7 +76,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -85,12 +84,12 @@ import static org.mockito.Mockito.mock;
  * @author Moritz Halbritter
  * @author Andy Wilkinson
  * @author Yanming Zhou
+ * @author Oleksandr Shevchenko
  */
 class OpenTelemetryTracingAutoConfigurationTests {
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
-		.withConfiguration(AutoConfigurations.of(
-				org.springframework.boot.opentelemetry.autoconfigure.OpenTelemetrySdkAutoConfiguration.class,
+		.withConfiguration(AutoConfigurations.of(OpenTelemetrySdkAutoConfiguration.class,
 				OpenTelemetryTracingAutoConfiguration.class));
 
 	@Test
@@ -111,16 +110,80 @@ class OpenTelemetryTracingAutoConfigurationTests {
 			assertThat(context).hasSingleBean(OtelSpanCustomizer.class);
 			assertThat(context).hasSingleBean(SpanProcessors.class);
 			assertThat(context).hasSingleBean(SpanExporters.class);
+			assertThat(context).hasSingleBean(SpanLimits.class);
 		});
 	}
 
 	@Test
-	void samplerIsParentBased() {
+	void samplerIsParentBasedTraceIdRatioByDefault() {
 		this.contextRunner.run((context) -> {
 			Sampler sampler = context.getBean(Sampler.class);
-			assertThat(sampler).isNotNull();
-			assertThat(sampler.getDescription()).startsWith("ParentBased{");
+			assertThat(sampler.getDescription()).startsWith("ParentBased{root:TraceIdRatioBased{");
 		});
+	}
+
+	@Test
+	void samplerUsesCustomProbability() {
+		this.contextRunner.withPropertyValues("management.tracing.sampling.probability=0.5").run((context) -> {
+			Sampler sampler = context.getBean(Sampler.class);
+			assertThat(sampler.getDescription()).contains("0.5");
+		});
+	}
+
+	@Test
+	void samplerCanBeSetToAlwaysOn() {
+		this.contextRunner.withPropertyValues("management.opentelemetry.tracing.sampler=always-on").run((context) -> {
+			Sampler sampler = context.getBean(Sampler.class);
+			assertThat(sampler.getDescription()).isEqualTo("AlwaysOnSampler");
+		});
+	}
+
+	@Test
+	void samplerCanBeSetToAlwaysOff() {
+		this.contextRunner.withPropertyValues("management.opentelemetry.tracing.sampler=always-off").run((context) -> {
+			Sampler sampler = context.getBean(Sampler.class);
+			assertThat(sampler.getDescription()).isEqualTo("AlwaysOffSampler");
+		});
+	}
+
+	@Test
+	void samplerCanBeSetToTraceIdRatio() {
+		this.contextRunner
+			.withPropertyValues("management.opentelemetry.tracing.sampler=trace-id-ratio",
+					"management.tracing.sampling.probability=0.3")
+			.run((context) -> {
+				Sampler sampler = context.getBean(Sampler.class);
+				assertThat(sampler.getDescription()).startsWith("TraceIdRatioBased{").contains("0.3");
+			});
+	}
+
+	@Test
+	void samplerCanBeSetToParentBasedAlwaysOn() {
+		this.contextRunner.withPropertyValues("management.opentelemetry.tracing.sampler=parent-based-always-on")
+			.run((context) -> {
+				Sampler sampler = context.getBean(Sampler.class);
+				assertThat(sampler.getDescription()).startsWith("ParentBased{root:AlwaysOnSampler");
+			});
+	}
+
+	@Test
+	void samplerCanBeSetToParentBasedAlwaysOff() {
+		this.contextRunner.withPropertyValues("management.opentelemetry.tracing.sampler=parent-based-always-off")
+			.run((context) -> {
+				Sampler sampler = context.getBean(Sampler.class);
+				assertThat(sampler.getDescription()).startsWith("ParentBased{root:AlwaysOffSampler");
+			});
+	}
+
+	@Test
+	void samplerCanBeSetToParentBasedTraceIdRatio() {
+		this.contextRunner
+			.withPropertyValues("management.opentelemetry.tracing.sampler=parent-based-trace-id-ratio",
+					"management.tracing.sampling.probability=0.7")
+			.run((context) -> {
+				Sampler sampler = context.getBean(Sampler.class);
+				assertThat(sampler.getDescription()).startsWith("ParentBased{root:TraceIdRatioBased{").contains("0.7");
+			});
 	}
 
 	@ParameterizedTest
@@ -177,6 +240,29 @@ class OpenTelemetryTracingAutoConfigurationTests {
 			assertThat(context).hasBean("customBatchSpanProcessor");
 			assertThat(context).hasSingleBean(BatchSpanProcessor.class);
 		});
+	}
+
+	@Test
+	void shouldNotSupplyOtelPropagatorWhenPropagatorBeanIsPresent() {
+		this.contextRunner.withUserConfiguration(PropagatorConfiguration.class).run((context) -> {
+			assertThat(context).hasSingleBean(Propagator.class);
+			assertThat(context).hasBean("customPropagator");
+			assertThat(context).doesNotHaveBean(OtelPropagator.class);
+		});
+	}
+
+	@Test
+	void shouldWorkWithBraveAutoConfigurationWhenBothConfigurationsAreOnClasspath() {
+		new ApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(OpenTelemetrySdkAutoConfiguration.class,
+					OpenTelemetryTracingAutoConfiguration.class, BraveAutoConfiguration.class,
+					ObservationAutoConfiguration.class, MicrometerTracingAutoConfiguration.class))
+			.run((context) -> {
+				assertThat(context).hasSingleBean(io.micrometer.tracing.Tracer.class);
+				assertThat(context).hasSingleBean(Propagator.class);
+				assertThat(context).hasSingleBean(PropagatingSenderTracingObservationHandler.class);
+				assertThat(context).hasSingleBean(PropagatingReceiverTracingObservationHandler.class);
+			});
 	}
 
 	@Test
@@ -284,18 +370,88 @@ class OpenTelemetryTracingAutoConfigurationTests {
 
 	@Test
 	void shouldConfigureRemoteAndTaggedFields() {
+		this.contextRunner.withPropertyValues("management.tracing.baggage.remote-fields=r1").run((context) -> {
+			CompositeTextMapPropagator propagator = context.getBean(CompositeTextMapPropagator.class);
+			assertThat(propagator).extracting("baggagePropagator.remoteFields")
+				.asInstanceOf(InstanceOfAssertFactories.list(String.class))
+				.containsExactly("r1");
+		});
+	}
+
+	@Test
+	void shouldSupplyBaggageTaggingSpanProcessorWhenTagFieldsAreConfigured() {
+		this.contextRunner.withPropertyValues("management.tracing.baggage.tag-fields=t1,t2").run((context) -> {
+			assertThat(context).hasSingleBean(BaggageTaggingSpanProcessor.class);
+			SpanProcessors spanProcessors = context.getBean(SpanProcessors.class);
+			assertThat(spanProcessors).anyMatch(BaggageTaggingSpanProcessor.class::isInstance);
+		});
+	}
+
+	@Test
+	void shouldNotSupplyBaggageTaggingSpanProcessorWhenTagFieldsAreNotConfigured() {
+		this.contextRunner.run((context) -> assertThat(context).doesNotHaveBean(BaggageTaggingSpanProcessor.class));
+	}
+
+	@Test
+	void shouldNotSupplyBaggageTaggingSpanProcessorWhenBaggageDisabled() {
 		this.contextRunner
-			.withPropertyValues("management.tracing.baggage.remote-fields=r1",
-					"management.tracing.baggage.tag-fields=t1")
+			.withPropertyValues("management.tracing.baggage.enabled=false", "management.tracing.baggage.tag-fields=t1")
+			.run((context) -> assertThat(context).doesNotHaveBean(BaggageTaggingSpanProcessor.class));
+	}
+
+	@Test
+	void shouldBackOffOnCustomBaggageTaggingSpanProcessor() {
+		this.contextRunner.withPropertyValues("management.tracing.baggage.tag-fields=t1")
+			.withUserConfiguration(CustomBaggageTaggingSpanProcessorConfiguration.class)
 			.run((context) -> {
-				CompositeTextMapPropagator propagator = context.getBean(CompositeTextMapPropagator.class);
-				assertThat(propagator).extracting("baggagePropagator.baggageManager.remoteFields")
-					.asInstanceOf(InstanceOfAssertFactories.list(String.class))
-					.containsExactly("r1");
-				assertThat(propagator).extracting("baggagePropagator.baggageManager.tagFields")
-					.asInstanceOf(InstanceOfAssertFactories.list(String.class))
-					.containsExactly("t1");
+				assertThat(context).hasBean("customBaggageTaggingSpanProcessor");
+				assertThat(context).hasSingleBean(BaggageTaggingSpanProcessor.class);
 			});
+	}
+
+	@Test
+	void baggageTaggingSpanProcessorShouldTagSpansWithBaggageFromParentContext() {
+		this.contextRunner
+			.withPropertyValues("management.tracing.baggage.tag-fields=t1",
+					"management.tracing.sampling.probability=1.0")
+			.run((context) -> {
+				Tracer tracer = context.getBean(Tracer.class);
+				try (Scope scope = Baggage.builder().put("t1", "v1").put("other", "v2").build().makeCurrent()) {
+					Span span = tracer.spanBuilder("test").startSpan();
+					span.end();
+					assertThat(span).isInstanceOf(ReadableSpan.class);
+					assertThat(((ReadableSpan) span).getAttribute(AttributeKey.stringKey("t1"))).isEqualTo("v1");
+					assertThat(((ReadableSpan) span).getAttribute(AttributeKey.stringKey("other"))).isNull();
+				}
+			});
+	}
+
+	@Test
+	void spanLimitsShouldBeConfiguredWithCustomProperties() {
+		this.contextRunner
+			.withPropertyValues("management.opentelemetry.tracing.limits.max-attribute-value-length=256",
+					"management.opentelemetry.tracing.limits.max-attributes=64",
+					"management.opentelemetry.tracing.limits.max-events=32",
+					"management.opentelemetry.tracing.limits.max-links=16",
+					"management.opentelemetry.tracing.limits.max-attributes-per-event=8",
+					"management.opentelemetry.tracing.limits.max-attributes-per-link=4")
+			.run((context) -> {
+				SpanLimits spanLimits = context.getBean(SpanLimits.class);
+				assertThat(spanLimits.getMaxAttributeValueLength()).isEqualTo(256);
+				assertThat(spanLimits.getMaxNumberOfAttributes()).isEqualTo(64);
+				assertThat(spanLimits.getMaxNumberOfEvents()).isEqualTo(32);
+				assertThat(spanLimits.getMaxNumberOfLinks()).isEqualTo(16);
+				assertThat(spanLimits.getMaxNumberOfAttributesPerEvent()).isEqualTo(8);
+				assertThat(spanLimits.getMaxNumberOfAttributesPerLink()).isEqualTo(4);
+			});
+	}
+
+	@Test
+	void shouldBackOffOnCustomSpanLimitsBean() {
+		this.contextRunner.withUserConfiguration(CustomSpanLimitsConfiguration.class).run((context) -> {
+			assertThat(context).hasSingleBean(SpanLimits.class);
+			assertThat(context).hasBean("customSpanLimits");
+		});
 	}
 
 	@Test
@@ -308,11 +464,15 @@ class OpenTelemetryTracingAutoConfigurationTests {
 	}
 
 	@Test
+	@SuppressWarnings("rawtypes")
 	void defaultSpanProcessorShouldUseMeterProviderIfAvailable() {
 		this.contextRunner.withUserConfiguration(MeterProviderConfiguration.class).run((context) -> {
 			MeterProvider meterProvider = context.getBean(MeterProvider.class);
-			assertThat(Mockito.mockingDetails(meterProvider).isMock()).isTrue();
-			then(meterProvider).should().meterBuilder(anyString());
+			SpanProcessor spanProcessor = context.getBean(SpanProcessor.class);
+			assertThat(spanProcessor).extracting("worker.spanProcessorInstrumentation.meterProvider")
+				.asInstanceOf(InstanceOfAssertFactories.type(Supplier.class))
+				.extracting(Supplier::get)
+				.isEqualTo(meterProvider);
 		});
 	}
 
@@ -363,6 +523,31 @@ class OpenTelemetryTracingAutoConfigurationTests {
 		});
 	}
 
+	@Test
+	void whenOpenTelemetryIsDisabledDoesNotProvideTracingSignalBeans() {
+		this.contextRunner.withPropertyValues("management.opentelemetry.enabled=false").run((context) -> {
+			assertThat(context).doesNotHaveBean(SdkTracerProvider.class);
+			assertThat(context).doesNotHaveBean(SpanLimits.class);
+			assertThat(context).doesNotHaveBean(Sampler.class);
+			assertThat(context).doesNotHaveBean(SpanProcessors.class);
+			assertThat(context).doesNotHaveBean(SpanExporters.class);
+			assertThat(context).doesNotHaveBean(BatchSpanProcessor.class);
+		});
+	}
+
+	@Test
+	void whenOpenTelemetryIsDisabledStillProvidesBridgeAndPropagationBeans() {
+		this.contextRunner.withPropertyValues("management.opentelemetry.enabled=false").run((context) -> {
+			assertThat(context).hasSingleBean(OtelTracer.class);
+			assertThat(context).hasSingleBean(OtelPropagator.class);
+			assertThat(context).hasSingleBean(OtelCurrentTraceContext.class);
+			assertThat(context).hasSingleBean(Slf4JEventListener.class);
+			assertThat(context).hasSingleBean(OtelSpanCustomizer.class);
+			assertThat(context).hasSingleBean(ContextPropagators.class);
+			assertThat(context).hasSingleBean(TextMapPropagator.class);
+		});
+	}
+
 	@Test // gh-41439
 	@ForkedClassPath
 	void shouldPublishEventsWhenContextStorageIsInitializedEarly() {
@@ -378,6 +563,57 @@ class OpenTelemetryTracingAutoConfigurationTests {
 				finally {
 					span.end();
 				}
+			});
+	}
+
+	@Test
+	void shouldMergeCommonAndSignalSpecificHeadersForTracing() {
+		new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(OtlpTracingAutoConfiguration.class))
+			.withPropertyValues("management.opentelemetry.otlp.endpoint=http://localhost:4318",
+					"management.opentelemetry.otlp.headers.common-header=common-value",
+					"management.opentelemetry.otlp.headers.shared-header=common-wins",
+					"management.opentelemetry.tracing.export.otlp.headers.tracing-header=tracing-value",
+					"management.opentelemetry.tracing.export.otlp.headers.shared-header=tracing-wins")
+			.run((context) -> {
+				assertThat(context).hasNotFailed();
+				assertThat(context).hasSingleBean(OtlpHttpSpanExporter.class);
+				OtlpHttpSpanExporter exporter = context.getBean(OtlpHttpSpanExporter.class);
+				assertThat(exporter).extracting("delegate.httpSender.headerSupplier")
+					.asInstanceOf(InstanceOfAssertFactories.type(Supplier.class))
+					.satisfies((headerSupplier) -> assertThat(headerSupplier.get())
+						.asInstanceOf(InstanceOfAssertFactories.map(String.class, List.class))
+						.containsEntry("common-header", List.of("common-value"))
+						.containsEntry("tracing-header", List.of("tracing-value"))
+						.containsEntry("shared-header", List.of("tracing-wins")));
+			});
+	}
+
+	@Test
+	void shouldAppendTracesPathToCommonEndpoint() {
+		new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(OtlpTracingAutoConfiguration.class))
+			.withPropertyValues("management.opentelemetry.otlp.endpoint=http://localhost:4318")
+			.run((context) -> {
+				assertThat(context).hasNotFailed();
+				assertThat(context).hasSingleBean(OtlpHttpSpanExporter.class);
+				OtlpHttpSpanExporter exporter = context.getBean(OtlpHttpSpanExporter.class);
+				assertThat(exporter).extracting("delegate.httpSender.url")
+					.extracting(Object::toString)
+					.isEqualTo("http://localhost:4318/v1/traces");
+			});
+	}
+
+	@Test
+	void shouldNotAppendTracesPathToTracingSpecificEndpoint() {
+		new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(OtlpTracingAutoConfiguration.class))
+			.withPropertyValues("management.opentelemetry.otlp.endpoint=http://localhost:4318",
+					"management.opentelemetry.tracing.export.otlp.endpoint=http://localhost:4318/custom/traces")
+			.run((context) -> {
+				assertThat(context).hasNotFailed();
+				assertThat(context).hasSingleBean(OtlpHttpSpanExporter.class);
+				OtlpHttpSpanExporter exporter = context.getBean(OtlpHttpSpanExporter.class);
+				assertThat(exporter).extracting("delegate.httpSender.url")
+					.extracting(Object::toString)
+					.isEqualTo("http://localhost:4318/custom/traces");
 			});
 	}
 
@@ -404,6 +640,16 @@ class OpenTelemetryTracingAutoConfigurationTests {
 			given(mock.meterBuilder(anyString()))
 				.willAnswer((invocation) -> MeterProvider.noop().meterBuilder(invocation.getArgument(0, String.class)));
 			return mock;
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	private static final class CustomBaggageTaggingSpanProcessorConfiguration {
+
+		@Bean
+		BaggageTaggingSpanProcessor customBaggageTaggingSpanProcessor() {
+			return new BaggageTaggingSpanProcessor(List.of("custom"));
 		}
 
 	}
@@ -514,6 +760,26 @@ class OpenTelemetryTracingAutoConfigurationTests {
 		@Bean
 		SpanCustomizer customSpanCustomizer() {
 			return mock(SpanCustomizer.class);
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class PropagatorConfiguration {
+
+		@Bean
+		Propagator customPropagator() {
+			return mock(Propagator.class);
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	private static final class CustomSpanLimitsConfiguration {
+
+		@Bean
+		SpanLimits customSpanLimits() {
+			return SpanLimits.builder().setMaxNumberOfEvents(99).build();
 		}
 
 	}

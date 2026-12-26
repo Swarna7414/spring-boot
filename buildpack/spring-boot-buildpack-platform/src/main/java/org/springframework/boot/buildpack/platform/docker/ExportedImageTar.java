@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.buildpack.platform.docker;
@@ -63,9 +52,20 @@ class ExportedImageTar implements Closeable {
 	private final LayerArchiveFactory layerArchiveFactory;
 
 	ExportedImageTar(ImageReference reference, InputStream inputStream) throws IOException {
-		this.tarFile = Files.createTempFile("docker-layers-", null);
-		Files.copy(inputStream, this.tarFile, StandardCopyOption.REPLACE_EXISTING);
-		this.layerArchiveFactory = LayerArchiveFactory.create(reference, this.tarFile);
+		this.tarFile = Files.createTempFile("docker-layers-", ".tar");
+		try (inputStream) {
+			Files.copy(inputStream, this.tarFile, StandardCopyOption.REPLACE_EXISTING);
+			this.layerArchiveFactory = LayerArchiveFactory.create(reference, this.tarFile);
+		}
+		catch (IOException | RuntimeException ex) {
+			try {
+				Files.deleteIfExists(this.tarFile);
+			}
+			catch (IOException suppressed) {
+				ex.addSuppressed(suppressed);
+			}
+			throw ex;
+		}
 	}
 
 	void exportLayers(IOBiConsumer<String, TarArchive> exports) throws IOException {

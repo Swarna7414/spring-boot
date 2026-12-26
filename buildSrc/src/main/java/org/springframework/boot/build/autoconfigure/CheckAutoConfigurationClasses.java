@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.build.autoconfigure;
@@ -37,6 +26,7 @@ import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.provider.SetProperty;
 import org.gradle.api.tasks.Classpath;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.VerificationException;
@@ -113,16 +103,20 @@ public abstract class CheckAutoConfigurationClasses extends AutoConfigurationImp
 	@OutputDirectory
 	public abstract DirectoryProperty getOutputDirectory();
 
+	@Input
+	public abstract SetProperty<String> getOmittedFromImports();
+
 	@TaskAction
 	void execute() {
 		Map<String, List<String>> problems = new TreeMap<>();
 		Set<String> optionalOnlyClassNames = new HashSet<>(this.optionalDependencyClassNames.get());
 		Set<String> requiredClassNames = this.requiredDependencyClassNames.get();
 		optionalOnlyClassNames.removeAll(requiredClassNames);
+		List<String> imports = loadImports();
 		classFiles().forEach((classFile) -> {
 			AutoConfigurationClass autoConfigurationClass = AutoConfigurationClass.of(classFile);
 			if (autoConfigurationClass != null) {
-				check(autoConfigurationClass, optionalOnlyClassNames, requiredClassNames, problems);
+				check(autoConfigurationClass, optionalOnlyClassNames, requiredClassNames, imports, problems);
 			}
 		});
 		File outputFile = getOutputDirectory().file("failure-report.txt").get().getAsFile();
@@ -153,10 +147,21 @@ public abstract class CheckAutoConfigurationClasses extends AutoConfigurationImp
 	}
 
 	private void check(AutoConfigurationClass autoConfigurationClass, Set<String> optionalOnlyClassNames,
-			Set<String> requiredClassNames, Map<String, List<String>> problems) {
+			Set<String> requiredClassNames, List<String> imports, Map<String, List<String>> problems) {
 		if (!autoConfigurationClass.name().endsWith("AutoConfiguration")) {
 			problems.computeIfAbsent(autoConfigurationClass.name(), (name) -> new ArrayList<>())
 				.add("Name of a class annotated with @AutoConfiguration should end with AutoConfiguration");
+		}
+		boolean testAutoConfiguration = autoConfigurationClass.name().endsWith("TestAutoConfiguration");
+		if (!getOmittedFromImports().getOrElse(Collections.emptySet()).contains(autoConfigurationClass.name())
+				&& !imports.contains(autoConfigurationClass.name()) && !testAutoConfiguration) {
+			problems.computeIfAbsent(autoConfigurationClass.name(), (name) -> new ArrayList<>())
+				.add("Class is not registered in AutoConfiguration.imports");
+		}
+		if ((getOmittedFromImports().getOrElse(Collections.emptySet()).contains(autoConfigurationClass.name())
+				|| testAutoConfiguration) && imports.contains(autoConfigurationClass.name())) {
+			problems.computeIfAbsent(autoConfigurationClass.name(), (name) -> new ArrayList<>())
+				.add("Class should not be registered in AutoConfiguration.imports");
 		}
 		autoConfigurationClass.before().forEach((before) -> {
 			if (optionalOnlyClassNames.contains(before)) {

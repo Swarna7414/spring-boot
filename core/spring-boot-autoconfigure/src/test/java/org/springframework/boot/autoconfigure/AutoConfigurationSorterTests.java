@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.autoconfigure;
@@ -186,6 +175,38 @@ class AutoConfigurationSorterTests {
 	void byAutoConfigureAfterWithMissing() {
 		List<String> actual = getInPriorityOrder(A, B);
 		assertThat(actual).containsExactly(B, A);
+	}
+
+	@Test
+	void orderIsStableForLargerMixedGraph() {
+		List<String> actual = getInPriorityOrder(LOWEST, HIGHEST, DEFAULT, A, A2, B, C, E, W, W2, X, Y, Z);
+		assertThat(actual).containsExactly(HIGHEST, C, E, W, W2, B, A, A2, Z, Y, X, DEFAULT, LOWEST);
+	}
+
+	@Test
+	void orderIsStableForLargerMixedGraphWithReversedInput() {
+		List<String> actual = getInPriorityOrder(Z, Y, X, W2, W, E, C, B, A2, A, DEFAULT, HIGHEST, LOWEST);
+		assertThat(actual).containsExactly(HIGHEST, C, E, W, W2, B, A, A2, Z, Y, X, DEFAULT, LOWEST);
+	}
+
+	@Test
+	void duplicateInputDoesNotChangeResult() {
+		List<String> actual = getInPriorityOrder(A, B, C, B, A, C);
+		assertThat(actual).containsExactly(C, B, A);
+	}
+
+	@Test
+	void transitivelyDiscoveredClassesAreNotIncludedInResult() {
+		List<String> actual = getInPriorityOrder(A, C);
+		assertThat(actual).containsExactly(C, A);
+	}
+
+	@Test
+	void cycleReportsSameClasses() {
+		this.sorter = new AutoConfigurationSorter(new CachingMetadataReaderFactory(), this.autoConfigurationMetadata,
+				REPLACEMENT_MAPPER);
+		assertThatIllegalStateException().isThrownBy(() -> getInPriorityOrder(A, B, C, D))
+			.withMessage("AutoConfigure cycle detected between " + D + " and " + A);
 	}
 
 	@Test

@@ -91,7 +91,7 @@ TIP: Spring Boot can deduce the JDBC driver class for most databases from the UR
 If you need to specify a specific class, you can use the configprop:spring.datasource.driver-class-name[] property.
 
 NOTE: For a pooling javadoc:javax.sql.DataSource[] to be created, we need to be able to verify that a valid javadoc:java.sql.Driver[] class is available, so we check for that before doing anything.
-In other words, if you set `spring.datasource.driver-class-name=com.mysql.jdbc.Driver`, then that class has to be loadable.
+In other words, if you set `spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver`, then that class has to be loadable.
 
 See javadoc:org.springframework.boot.jdbc.autoconfigure.DataSourceProperties[] API documentation for more of the supported options.
 These are the standard options that work regardless of xref:data/sql.adoc#data.sql.datasource.connection-pool[the actual implementation].
@@ -160,6 +160,28 @@ spring:
   datasource:
     jndi-name: "java:jboss/datasources/customers"
 ----
+
+
+
+[[data.sql.datasource.lazy-connection]]
+=== Lazy Connection Proxy
+
+When a pooled `DataSource` is auto-configured, it can be wrapped in a proxy that fetches JDBC connections as late as possible by setting configprop:spring.datasource.connection-fetch[] to `lazy`, as shown in the following example:
+
+[configprops,yaml]
+----
+spring:
+  datasource:
+    connection-fetch: "lazy"
+----
+
+With this feature enabled, JDBC Connections are only fetched from the pool when actually necessary.
+JDBC transaction control can happen without fetching a Connection from the pool or communicating with the database; this will be done lazily on the first creation of a JDBC Statement.
+To get access to the target auto-configured `DataSource`, use `DataSource.unwrap`.
+
+TIP: If you are wrapping the target `DataSource` in a `TransactionAwareDataSourceProxy`, make sure to do so with a `BeanPostProcessor` that has a positive order.
+
+See javadoc:org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy[] for more details.
 
 
 
@@ -252,7 +274,7 @@ include-code::CityRepository[]
 
 Spring Data JPA repositories support three different modes of bootstrapping: default, deferred, and lazy.
 To enable deferred or lazy bootstrapping, set the configprop:spring.data.jpa.repositories.bootstrap-mode[] property to `deferred` or `lazy` respectively.
-When using deferred or lazy bootstrapping, the auto-configured javadoc:org.springframework.boot.jpa.EntityManagerFactoryBuilder[] will use the context's javadoc:org.springframework.core.task.AsyncTaskExecutor[], if any, as the bootstrap executor.
+When using deferred bootstrapping, the auto-configured javadoc:org.springframework.boot.jpa.EntityManagerFactoryBuilder[] requires a bootstrap executor and will use the context's javadoc:org.springframework.core.task.AsyncTaskExecutor[], if one can be determined.
 If more than one exists, the one named `applicationTaskExecutor` will be used.
 
 [NOTE]
@@ -270,7 +292,7 @@ For complete details, see the {url-spring-data-jpa-docs}[Spring Data JPA referen
 [[data.sql.jpa-and-spring-data.envers-repositories]]
 === Spring Data Envers Repositories
 
-If {url-spring-data-envers-site}[Spring Data Envers] is available, JPA repositories are auto-configured to support typical Envers queries.
+If the {url-spring-data-jpa-site}[`spring-data-envers`] module from Spring Data JPA is available, JPA repositories are auto-configured to support typical Envers queries.
 
 To use Spring Data Envers, make sure your repository extends from javadoc:org.springframework.data.repository.history.RevisionRepository[] as shown in the following example:
 
@@ -335,7 +357,7 @@ If you're using Spring Data JDBC with xref:packaging/aot.adoc[ahead-of-time proc
 To prevent the need for a DB connection during AOT processing, define a `JdbcDialect` bean that's appropriate for your application's database.
 For example, if you're using Postgres, define a `JdbcPostgresDialect` bean.
 
-TIP: For complete details of Spring Data JDBC, see the {url-spring-data-jdbc-docs}[reference documentation].
+TIP: For complete details of Spring Data JDBC, see the {url-spring-data-relational-docs}[reference documentation].
 
 
 
@@ -390,6 +412,7 @@ TIP: `PathRequest.toH2Console()` returns the correct request matcher also when t
 
 jOOQ Object Oriented Querying (https://www.jooq.org/[jOOQ]) is a popular product from https://www.datageekery.com/[Data Geekery] which generates Java code from your database and lets you build type-safe SQL queries through its fluent API.
 Both the commercial and open source editions can be used with Spring Boot.
+jOOQ requires Java 21 or later.
 
 
 
@@ -544,7 +567,7 @@ include-code::MyBean[]
 [[data.sql.r2dbc.repositories]]
 === Spring Data R2DBC Repositories
 
-https://spring.io/projects/spring-data-r2dbc[Spring Data R2DBC] repositories are interfaces that you can define to access data.
+https://spring.io/projects/spring-data-relational[Spring Data R2DBC] repositories are interfaces that you can define to access data.
 Queries are created automatically from your method names.
 For example, a `CityRepository` interface might declare a `findAllByState(String state)` method to find all the cities in a given state.
 
@@ -557,4 +580,4 @@ The following example shows a typical Spring Data repository interface definitio
 
 include-code::CityRepository[]
 
-TIP: We have barely scratched the surface of Spring Data R2DBC. For complete details, see the {url-spring-data-r2dbc-docs}[Spring Data R2DBC reference documentation].
+TIP: We have barely scratched the surface of Spring Data R2DBC. For complete details, see the {url-spring-data-relational-docs}[Spring Data R2DBC reference documentation].

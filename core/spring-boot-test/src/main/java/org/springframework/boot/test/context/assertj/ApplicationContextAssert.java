@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.test.context.assertj;
@@ -42,7 +31,7 @@ import org.springframework.util.Assert;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * AssertJ {@link org.assertj.core.api.Assert assertions} that can be applied to an
+ * AssertJ {@linkplain org.assertj.core.api.Assert assertions} that can be applied to an
  * {@link ApplicationContext}.
  *
  * @param <C> the application context type
@@ -251,7 +240,7 @@ public class ApplicationContextAssert<C extends ApplicationContext>
 	 * given type
 	 */
 	@CheckReturnValue
-	public <T> AbstractObjectAssert<?, T> getBean(Class<T> type) {
+	public <T> AbstractObjectAssert<?, @Nullable T> getBean(Class<T> type) {
 		return getBean(type, Scope.INCLUDE_ANCESTORS);
 	}
 
@@ -273,7 +262,7 @@ public class ApplicationContextAssert<C extends ApplicationContext>
 	 * given type
 	 */
 	@CheckReturnValue
-	public <T> AbstractObjectAssert<?, T> getBean(Class<T> type, Scope scope) {
+	public <T> AbstractObjectAssert<?, @Nullable T> getBean(Class<T> type, Scope scope) {
 		Assert.notNull(scope, "'scope' must not be null");
 		if (this.startupFailure != null) {
 			throwAssertionError(
@@ -334,7 +323,7 @@ public class ApplicationContextAssert<C extends ApplicationContext>
 	 * @throws AssertionError if the application context did not start
 	 */
 	@CheckReturnValue
-	public AbstractObjectAssert<?, Object> getBean(String name) {
+	public AbstractObjectAssert<?, @Nullable Object> getBean(String name) {
 		if (this.startupFailure != null) {
 			throwAssertionError(
 					contextFailedToStartWhenExpecting(this.startupFailure, "to contain a bean of name:%n <%s>", name));
@@ -362,7 +351,7 @@ public class ApplicationContextAssert<C extends ApplicationContext>
 	 */
 	@SuppressWarnings("unchecked")
 	@CheckReturnValue
-	public <T> AbstractObjectAssert<?, T> getBean(String name, Class<T> type) {
+	public <T> AbstractObjectAssert<?, @Nullable T> getBean(String name, Class<T> type) {
 		if (this.startupFailure != null) {
 			throwAssertionError(contextFailedToStartWhenExpecting(this.startupFailure,
 					"to contain a bean of name:%n <%s> (%s)", name, type));
@@ -436,7 +425,7 @@ public class ApplicationContextAssert<C extends ApplicationContext>
 	 * becoming the object under test.
 	 * <p>
 	 * Example: <pre class="code">
-	 * assertThat(context).getFailure().containsMessage("missing bean");
+	 * assertThat(context).getFailure().hasMessageContaining("missing bean");
 	 * </pre>
 	 * @return assertions on the cause of the failure
 	 * @throws AssertionError if the application context started without a failure
@@ -500,7 +489,6 @@ public class ApplicationContextAssert<C extends ApplicationContext>
 		 * Limited to the current context.
 		 */
 		NO_ANCESTORS {
-
 			@Override
 			String[] getBeanNamesForType(ApplicationContext applicationContext, Class<?> type) {
 				return applicationContext.getBeanNamesForType(type);
@@ -517,7 +505,6 @@ public class ApplicationContextAssert<C extends ApplicationContext>
 		 * Consider the ancestor contexts as well as the current context.
 		 */
 		INCLUDE_ANCESTORS {
-
 			@Override
 			String[] getBeanNamesForType(ApplicationContext applicationContext, Class<?> type) {
 				return BeanFactoryUtils.beanNamesForTypeIncludingAncestors(applicationContext, type);

@@ -1,23 +1,12 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jpa.autoconfigure;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -42,7 +31,7 @@ public class JpaProperties {
 	/**
 	 * Additional native properties to set on the JPA provider.
 	 */
-	private Map<String, String> properties = new HashMap<>();
+	private Map<String, String> properties = new LinkedHashMap<>();
 
 	/**
 	 * Mapping resources (equivalent to "mapping-file" entries in persistence.xml).
@@ -76,6 +65,11 @@ public class JpaProperties {
 	 * thread for the entire processing of the request.
 	 */
 	private @Nullable Boolean openInView;
+
+	/**
+	 * Bootstrap method to use.
+	 */
+	private Bootstrap bootstrap = Bootstrap.DEFAULT;
 
 	public Map<String, String> getProperties() {
 		return this.properties;
@@ -127,6 +121,33 @@ public class JpaProperties {
 
 	public void setOpenInView(@Nullable Boolean openInView) {
 		this.openInView = openInView;
+	}
+
+	public Bootstrap getBootstrap() {
+		return this.bootstrap;
+	}
+
+	public void setBootstrap(Bootstrap bootstrap) {
+		this.bootstrap = bootstrap;
+	}
+
+	/**
+	 * Bootstrap methods that can be used with JPA.
+	 */
+	public enum Bootstrap {
+
+		/**
+		 * Default JPA bootstrapping.
+		 */
+		DEFAULT,
+
+		/**
+		 * Asynchronous JPA bootstrapping. The ApplicationContext must either have a
+		 * single AsyncTaskExecutor bean, or an AsyncTaskExecutor bean named
+		 * 'applicationTaskExecutor'.
+		 */
+		ASYNC
+
 	}
 
 }

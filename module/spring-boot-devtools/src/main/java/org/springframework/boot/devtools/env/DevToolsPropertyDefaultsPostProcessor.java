@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.devtools.env;
@@ -55,9 +44,9 @@ public class DevToolsPropertyDefaultsPostProcessor implements EnvironmentPostPro
 
 	private static final String WEB_LOGGING = "logging.level.web";
 
-	private static final String[] WEB_ENVIRONMENT_CLASSES = {
-			"org.springframework.web.context.ConfigurableWebEnvironment",
-			"org.springframework.boot.web.reactive.context.ConfigurableReactiveWebEnvironment" };
+	private static final WebEnvironmentClassResolver[] WEB_ENVIRONMENT_CLASS_RESOLVERS = {
+			WebEnvironmentClassResolver.fromClassName("org.springframework.web.context.ConfigurableWebEnvironment"),
+			(classloader) -> org.springframework.boot.web.context.reactive.ConfigurableReactiveWebEnvironment.class };
 
 	private static final Map<String, Object> PROPERTIES;
 
@@ -112,8 +101,9 @@ public class DevToolsPropertyDefaultsPostProcessor implements EnvironmentPostPro
 	}
 
 	private boolean isWebApplication(Environment environment) {
-		for (String candidate : WEB_ENVIRONMENT_CLASSES) {
-			Class<?> environmentClass = resolveClassName(candidate, environment.getClass().getClassLoader());
+		ClassLoader classLoader = environment.getClass().getClassLoader();
+		for (WebEnvironmentClassResolver resolver : WEB_ENVIRONMENT_CLASS_RESOLVERS) {
+			Class<?> environmentClass = resolver.resolve(classLoader);
 			if (environmentClass != null && environmentClass.isInstance(environment)) {
 				return true;
 			}
@@ -121,13 +111,21 @@ public class DevToolsPropertyDefaultsPostProcessor implements EnvironmentPostPro
 		return false;
 	}
 
-	private @Nullable Class<?> resolveClassName(String candidate, ClassLoader classLoader) {
-		try {
-			return ClassUtils.resolveClassName(candidate, classLoader);
+	private interface WebEnvironmentClassResolver {
+
+		@Nullable Class<?> resolve(ClassLoader classLoader);
+
+		static WebEnvironmentClassResolver fromClassName(String candidate) {
+			return (classLoader) -> {
+				try {
+					return ClassUtils.resolveClassName(candidate, classLoader);
+				}
+				catch (IllegalArgumentException ex) {
+					return null;
+				}
+			};
 		}
-		catch (IllegalArgumentException ex) {
-			return null;
-		}
+
 	}
 
 }

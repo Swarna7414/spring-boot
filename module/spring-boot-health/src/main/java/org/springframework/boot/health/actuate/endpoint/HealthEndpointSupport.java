@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.health.actuate.endpoint;
@@ -44,6 +33,7 @@ import org.springframework.util.StringUtils;
  * @param <D> the descriptor type
  * @author Phillip Webb
  * @author Scott Frederick
+ * @author Wan bin yu
  */
 abstract class HealthEndpointSupport<H, D> {
 
@@ -75,19 +65,29 @@ abstract class HealthEndpointSupport<H, D> {
 
 	@Nullable Result<D> getResult(ApiVersion apiVersion, @Nullable WebServerNamespace serverNamespace,
 			SecurityContext securityContext, boolean showAll, String... path) {
-		HealthEndpointGroup group = (path.length > 0) ? getGroup(serverNamespace, path) : null;
-		if (group != null) {
-			return getResult(apiVersion, group, securityContext, showAll, path, 1);
+		GroupMatch groupMatch = (path.length > 0) ? getGroup(serverNamespace, path) : null;
+		if (groupMatch != null) {
+			return getResult(apiVersion, groupMatch.group(), securityContext, showAll, path, groupMatch.pathOffset());
 		}
 		return getResult(apiVersion, this.groups.getPrimary(), securityContext, showAll, path, 0);
 	}
 
-	private @Nullable HealthEndpointGroup getGroup(@Nullable WebServerNamespace serverNamespace, String... path) {
-		if (this.groups.get(path[0]) != null) {
-			return this.groups.get(path[0]);
+	private @Nullable GroupMatch getGroup(@Nullable WebServerNamespace serverNamespace, String... path) {
+		HealthEndpointGroup group = this.groups.get(path[0]);
+		if (group != null) {
+			return new GroupMatch(group, 1);
 		}
 		if (serverNamespace != null) {
-			return this.groups.get(AdditionalHealthEndpointPath.of(serverNamespace, path[0]));
+			StringBuilder additionalPath = new StringBuilder();
+			GroupMatch groupMatch = null;
+			for (int i = 0; i < path.length; i++) {
+				additionalPath.append((i != 0) ? "/" : "").append(path[i]);
+				group = this.groups.get(AdditionalHealthEndpointPath.of(serverNamespace, additionalPath.toString()));
+				if (group != null) {
+					groupMatch = new GroupMatch(group, i + 1);
+				}
+			}
+			return groupMatch;
 		}
 		return null;
 	}
@@ -114,11 +114,14 @@ abstract class HealthEndpointSupport<H, D> {
 	private @Nullable Contributor<H, D> getContributor(String[] path, int pathOffset) {
 		Contributor<H, D> contributor = this.rootContributor;
 		while (pathOffset < path.length) {
-			Assert.state(contributor != null, "'contributor' must not be null");
 			if (!contributor.isComposite()) {
 				return null;
 			}
-			contributor = contributor.getChild(path[pathOffset]);
+			Contributor<H, D> child = contributor.getChild(path[pathOffset]);
+			if (child == null) {
+				return null;
+			}
+			contributor = child;
 			pathOffset++;
 		}
 		return contributor;
@@ -207,6 +210,10 @@ abstract class HealthEndpointSupport<H, D> {
 	 * @param <D> the details type
 	 */
 	record Result<D>(D descriptor, HealthEndpointGroup group) {
+
+	}
+
+	private record GroupMatch(HealthEndpointGroup group, int pathOffset) {
 
 	}
 

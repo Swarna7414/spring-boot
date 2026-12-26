@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.context.properties;
@@ -33,6 +22,7 @@ import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.boot.context.properties.bind.BindConstructorProvider;
+import org.springframework.boot.context.properties.bind.BindMethod;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.ApplicationContext;
@@ -60,12 +50,6 @@ import org.springframework.validation.annotation.Validated;
  * @see #get(ApplicationContext, Object, String)
  */
 public final class ConfigurationPropertiesBean {
-
-	private static final org.springframework.boot.context.properties.bind.BindMethod JAVA_BEAN_BIND_METHOD = //
-			org.springframework.boot.context.properties.bind.BindMethod.JAVA_BEAN;
-
-	private static final org.springframework.boot.context.properties.bind.BindMethod VALUE_OBJECT_BIND_METHOD = //
-			org.springframework.boot.context.properties.bind.BindMethod.VALUE_OBJECT;
 
 	private final String name;
 
@@ -188,8 +172,8 @@ public final class ConfigurationPropertiesBean {
 	}
 
 	/**
-	 * Return a {@link ConfigurationPropertiesBean @ConfigurationPropertiesBean} instance
-	 * for the given bean details or {@code null} if the bean is not a
+	 * Return a {@link ConfigurationPropertiesBean} instance for the given bean details or
+	 * {@code null} if the bean is not a
 	 * {@link ConfigurationProperties @ConfigurationProperties} object. Annotations are
 	 * considered both on the bean itself, as well as any factory method (for example a
 	 * {@link Bean @Bean} method).
@@ -209,9 +193,9 @@ public final class ConfigurationPropertiesBean {
 		}
 		bindTarget = bindTarget.withBindMethod(BindMethodAttribute.get(applicationContext, beanName));
 		if (bindTarget.getBindMethod() == null && factoryMethod != null) {
-			bindTarget = bindTarget.withBindMethod(JAVA_BEAN_BIND_METHOD);
+			bindTarget = bindTarget.withBindMethod(BindMethod.JAVA_BEAN);
 		}
-		if (bindTarget.getBindMethod() != VALUE_OBJECT_BIND_METHOD) {
+		if (bindTarget.getBindMethod() != BindMethod.VALUE_OBJECT) {
 			bindTarget = bindTarget.withExistingValue(bean);
 		}
 		return create(beanName, bean, bindTarget);
@@ -241,9 +225,9 @@ public final class ConfigurationPropertiesBean {
 
 	static ConfigurationPropertiesBean forValueObject(Class<?> beanType, String beanName) {
 		Bindable<Object> bindTarget = createBindTarget(null, beanType, null);
-		Assert.state(bindTarget != null && deduceBindMethod(bindTarget) == VALUE_OBJECT_BIND_METHOD,
+		Assert.state(bindTarget != null && deduceBindMethod(bindTarget) == BindMethod.VALUE_OBJECT,
 				() -> "Bean '" + beanName + "' is not a @ConfigurationProperties value object");
-		return create(beanName, null, bindTarget.withBindMethod(VALUE_OBJECT_BIND_METHOD));
+		return create(beanName, null, bindTarget.withBindMethod(BindMethod.VALUE_OBJECT));
 	}
 
 	private static @Nullable Bindable<Object> createBindTarget(@Nullable Object bean, Class<?> beanType,
@@ -297,7 +281,7 @@ public final class ConfigurationPropertiesBean {
 	 * @param type the source type
 	 * @return the bind method to use
 	 */
-	static org.springframework.boot.context.properties.bind.BindMethod deduceBindMethod(Class<?> type) {
+	static BindMethod deduceBindMethod(Class<?> type) {
 		return deduceBindMethod(BindConstructorProvider.DEFAULT.getBindConstructor(type, false));
 	}
 
@@ -306,13 +290,12 @@ public final class ConfigurationPropertiesBean {
 	 * @param bindable the source bindable
 	 * @return the bind method to use
 	 */
-	static org.springframework.boot.context.properties.bind.BindMethod deduceBindMethod(Bindable<Object> bindable) {
+	static BindMethod deduceBindMethod(Bindable<Object> bindable) {
 		return deduceBindMethod(BindConstructorProvider.DEFAULT.getBindConstructor(bindable, false));
 	}
 
-	private static org.springframework.boot.context.properties.bind.BindMethod deduceBindMethod(
-			@Nullable Constructor<?> bindConstructor) {
-		return (bindConstructor != null) ? VALUE_OBJECT_BIND_METHOD : JAVA_BEAN_BIND_METHOD;
+	private static BindMethod deduceBindMethod(@Nullable Constructor<?> bindConstructor) {
+		return (bindConstructor != null) ? BindMethod.VALUE_OBJECT : BindMethod.JAVA_BEAN;
 	}
 
 }

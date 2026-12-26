@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.web.servlet.support;
@@ -41,6 +30,7 @@ import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEven
 import org.springframework.boot.context.logging.LoggingApplicationListener;
 import org.springframework.boot.testsupport.system.CapturedOutput;
 import org.springframework.boot.testsupport.system.OutputCaptureExtension;
+import org.springframework.boot.web.error.ErrorPageRegistrarBeanPostProcessor;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -66,6 +56,7 @@ import static org.mockito.Mockito.mock;
  *
  * @author Phillip Webb
  * @author Andy Wilkinson
+ * @author Jay Choi
  */
 @ExtendWith(OutputCaptureExtension.class)
 class SpringBootServletInitializerTests {
@@ -130,8 +121,21 @@ class SpringBootServletInitializerTests {
 		try (AbstractApplicationContext context = (AbstractApplicationContext) new WithErrorPageFilterNotRegistered()
 			.createRootApplicationContext(this.servletContext)) {
 			assertThat(context).isNotNull();
-			Map<String, ErrorPageFilter> errorPageFilterBeans = context.getBeansOfType(ErrorPageFilter.class);
-			assertThat(errorPageFilterBeans).isEmpty();
+			assertThat(context.getBeansOfType(ErrorPageFilter.class)).isEmpty();
+			assertThat(context.getBeansOfType(ErrorPageRegistrarBeanPostProcessor.class)).isEmpty();
+		}
+	}
+
+	@Test
+	void errorPageRegistrarBeanPostProcessorIsRegistered() {
+		ServletContext servletContext = mock(ServletContext.class);
+		given(servletContext.addFilter(any(), any(Filter.class))).willReturn(mock(Dynamic.class));
+		given(servletContext.getInitParameterNames()).willReturn(Collections.emptyEnumeration());
+		given(servletContext.getAttributeNames()).willReturn(Collections.emptyEnumeration());
+		try (AbstractApplicationContext context = (AbstractApplicationContext) new DefaultSpringBootServletInitializer()
+			.createRootApplicationContext(servletContext)) {
+			assertThat(context).isNotNull();
+			assertThat(context.getBeansOfType(ErrorPageRegistrarBeanPostProcessor.class)).hasSize(1);
 		}
 	}
 
@@ -142,7 +146,7 @@ class SpringBootServletInitializerTests {
 		given(servletContext.addFilter(any(), any(Filter.class))).willReturn(mock(Dynamic.class));
 		given(servletContext.getInitParameterNames()).willReturn(Collections.emptyEnumeration());
 		given(servletContext.getAttributeNames()).willReturn(Collections.emptyEnumeration());
-		try (AbstractApplicationContext context = (AbstractApplicationContext) new WithErrorPageFilter()
+		try (AbstractApplicationContext context = (AbstractApplicationContext) new DefaultSpringBootServletInitializer()
 			.createRootApplicationContext(servletContext)) {
 			assertThat(context).isNotNull();
 			Map<String, FilterRegistrationBean> registrations = context.getBeansOfType(FilterRegistrationBean.class);
@@ -160,7 +164,7 @@ class SpringBootServletInitializerTests {
 		given(servletContext.addFilter(any(), any(Filter.class))).willReturn(mock(Dynamic.class));
 		given(servletContext.getInitParameterNames()).willReturn(Collections.emptyEnumeration());
 		given(servletContext.getAttributeNames()).willReturn(Collections.emptyEnumeration());
-		try (AbstractApplicationContext context = (AbstractApplicationContext) new WithErrorPageFilter()
+		try (AbstractApplicationContext context = (AbstractApplicationContext) new DefaultSpringBootServletInitializer()
 			.createRootApplicationContext(servletContext)) {
 			assertThat(context).isNotNull();
 			Map<String, FilterRegistrationBean> registrations = context.getBeansOfType(FilterRegistrationBean.class);
@@ -173,7 +177,8 @@ class SpringBootServletInitializerTests {
 
 	@Test
 	void executableWarThatUsesServletInitializerDoesNotHaveErrorPageFilterConfigured() {
-		try (ConfigurableApplicationContext context = new SpringApplication(ExecutableWar.class).run()) {
+		try (ConfigurableApplicationContext context = new SpringApplication(DefaultSpringBootServletInitializer.class)
+			.run()) {
 			assertThat(context.getBeansOfType(ErrorPageFilter.class)).isEmpty();
 		}
 	}
@@ -323,21 +328,16 @@ class SpringBootServletInitializerTests {
 	}
 
 	@Configuration(proxyBeanMethods = false)
+	static class DefaultSpringBootServletInitializer extends SpringBootServletInitializer {
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
 	static class WithErrorPageFilterNotRegistered extends SpringBootServletInitializer {
 
 		WithErrorPageFilterNotRegistered() {
 			setRegisterErrorPageFilter(false);
 		}
-
-	}
-
-	@Configuration(proxyBeanMethods = false)
-	static class WithErrorPageFilter extends SpringBootServletInitializer {
-
-	}
-
-	@Configuration(proxyBeanMethods = false)
-	static class ExecutableWar extends SpringBootServletInitializer {
 
 	}
 

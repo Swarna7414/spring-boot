@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.autoconfigure.web.format;
@@ -29,7 +18,11 @@ import java.time.format.FormatStyle;
 import java.util.Calendar;
 import java.util.Date;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+
+import org.springframework.core.convert.TypeDescriptor;
+import org.springframework.format.annotation.DateTimeFormat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -178,10 +171,27 @@ class WebConversionServiceTests {
 		assertThat(calendar.get(Calendar.DAY_OF_MONTH)).isOne();
 	}
 
+	@Test
+	void embeddedValueResolverIsAppliedToAnnotationPattern() throws Exception {
+		WebConversionService conversionService = new WebConversionService(
+				(value) -> value.replace("${my.date.format}", "yyyy-MM-dd"), new DateTimeFormatters());
+		TypeDescriptor dateType = new TypeDescriptor(FormattedDate.class.getDeclaredField("date"));
+		Date date = Date.from(ZonedDateTime.of(2000, 1, 2, 3, 4, 5, 6, ZoneId.systemDefault()).toInstant());
+		assertThat(conversionService.convert(date, dateType, TypeDescriptor.valueOf(String.class)))
+			.isEqualTo("2000-01-02");
+	}
+
 	private void customDateFormat(Object input) {
 		WebConversionService conversionService = new WebConversionService(
 				new DateTimeFormatters().dateFormat("dd*MM*yyyy"));
 		assertThat(conversionService.convert(input, String.class)).isEqualTo("01*01*2018");
+	}
+
+	static class FormattedDate {
+
+		@DateTimeFormat(pattern = "${my.date.format}")
+		@Nullable Date date;
+
 	}
 
 }

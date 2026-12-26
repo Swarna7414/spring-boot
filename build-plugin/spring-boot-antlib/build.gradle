@@ -1,22 +1,12 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the License);
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 plugins {
 	id "java-library"
 	id "org.springframework.boot.deployed"
+	id "org.springframework.boot.maven.offline-repository"
 }
 
 description = "Spring Boot Antlib"
@@ -40,12 +30,13 @@ dependencies {
 
 	implementation(project(":loader:spring-boot-loader-tools"))
 	implementation("org.springframework:spring-core")
+
+	offlineMavenRepository("joda-time:joda-time:2.8.1")
 }
 
 tasks.register("syncIntegrationTestSources", Sync) {
 	destinationDir = file(layout.buildDirectory.dir("it"))
 	from file("src/it")
-	filter(springRepositoryTransformers.ant())
 }
 
 processResources {
@@ -57,11 +48,12 @@ processResources {
 }
 
 tasks.register("integrationTest") {
-	dependsOn syncIntegrationTestSources, jar
+	dependsOn syncIntegrationTestSources, jar, populateOfflineMavenRepository
 	def resultsDir = file(layout.buildDirectory.dir("test-results/integrationTest"))
 	inputs.dir(file("src/it")).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("source")
 	inputs.files(sourceSets.main.runtimeClasspath).withNormalizer(ClasspathNormalizer).withPropertyName("classpath")
 	outputs.dirs resultsDir
+	def projectDir = project.layout.projectDirectory
 	doLast {
 		ant.with {
 			taskdef(resource: "org/apache/ant/antunit/antlib.xml",
@@ -73,11 +65,13 @@ tasks.register("integrationTest") {
 					uri: "antlib:org.springframework.boot.ant")
 			ant.property(name: "ivy.class.path", value: configurations.antIvy.asPath)
 			ant.property(name: "antunit.class.path", value: configurations.antUnit.asPath)
+			ant.property(name: "projectDir", value: projectDir)
 			antunit {
 				propertyset {
 					ant.propertyref(name: "build.compiler")
 					ant.propertyref(name: "antunit.class.path")
 					ant.propertyref(name: "ivy.class.path")
+					ant.propertyref(name: "projectDir")
 				}
 				plainlistener()
 				xmllistener(toDir: resultsDir)

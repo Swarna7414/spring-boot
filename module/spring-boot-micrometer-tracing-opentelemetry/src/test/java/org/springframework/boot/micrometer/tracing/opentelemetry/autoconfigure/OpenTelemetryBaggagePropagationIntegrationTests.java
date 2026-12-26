@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure;
@@ -26,6 +15,7 @@ import io.opentelemetry.context.Context;
 import org.assertj.core.api.ThrowingConsumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.MDC;
@@ -83,6 +73,30 @@ class OpenTelemetryBaggagePropagationIntegrationTests {
 			assertUnsetMdc(COUNTRY_CODE);
 			assertUnsetMdc(BUSINESS_PROCESS);
 		});
+	}
+
+	@Test
+	void shouldUseCustomMdcKeysForTraceAndSpanId() {
+		new ApplicationContextRunner().withInitializer(new OtelApplicationContextInitializer())
+			.withConfiguration(AutoConfigurations.of(OpenTelemetrySdkAutoConfiguration.class,
+					OpenTelemetryTracingAutoConfiguration.class))
+			.withPropertyValues("management.tracing.mdc.trace-id-key=customTraceId",
+					"management.tracing.mdc.span-id-key=customSpanId")
+			.run((context) -> {
+				Tracer tracer = tracer(context);
+				Span span = createSpan(tracer);
+				try (Tracer.SpanInScope scope = tracer.withSpan(span.start())) {
+					assertMdcValue("customTraceId", span.context().traceId());
+					assertMdcValue("customSpanId", span.context().spanId());
+					assertUnsetMdc("traceId");
+					assertUnsetMdc("spanId");
+				}
+				finally {
+					span.end();
+				}
+				assertUnsetMdc("customTraceId");
+				assertUnsetMdc("customSpanId");
+			});
 	}
 
 	@ParameterizedTest

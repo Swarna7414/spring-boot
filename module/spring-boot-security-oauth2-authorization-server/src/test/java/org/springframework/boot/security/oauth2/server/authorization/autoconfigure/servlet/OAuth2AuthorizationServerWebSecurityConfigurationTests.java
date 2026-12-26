@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet;
@@ -32,7 +21,6 @@ import org.springframework.security.config.BeanIds;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
@@ -95,6 +83,19 @@ class OAuth2AuthorizationServerWebSecurityConfigurationTests {
 				assertThat(findFilter(context, DefaultLoginPageGeneratingFilter.class, 1)).isNotNull();
 				assertThat(findFilter(context, UsernamePasswordAuthenticationFilter.class, 1)).isNotNull();
 			});
+	}
+
+	@Test
+	void httpSecurityCustomizerCanRefineAuthorizationServerConfiguration() {
+		this.contextRunner.withUserConfiguration(TestOAuth2AuthorizationServerConfiguration.class)
+			.withPropertyValues(CLIENT_PREFIX + ".foo.registration.client-id=abcd",
+					CLIENT_PREFIX + ".foo.registration.client-secret=secret",
+					CLIENT_PREFIX + ".foo.registration.client-authentication-methods=client_secret_basic",
+					CLIENT_PREFIX + ".foo.registration.authorization-grant-types=client_credentials",
+					CLIENT_PREFIX + ".foo.registration.scopes=test")
+			.withUserConfiguration(OAuth2AuthorizationServerCustomizationConfiguration.class)
+			.run((context) -> assertThat(findFilter(context, OAuth2AuthorizationEndpointFilter.class, 0))
+				.hasFieldOrPropertyWithValue("consentPage", "https://example.com/custom-consent-page"));
 	}
 
 	@Test
@@ -165,9 +166,8 @@ class OAuth2AuthorizationServerWebSecurityConfigurationTests {
 		@Bean
 		@Order(1)
 		SecurityFilterChain authServerSecurityFilterChain(HttpSecurity http) {
-			OAuth2AuthorizationServerConfigurer authorizationServer = new OAuth2AuthorizationServerConfigurer();
-			http.securityMatcher(authorizationServer.getEndpointsMatcher())
-				.with(authorizationServer, Customizer.withDefaults());
+			http.oauth2AuthorizationServer(
+					(authorizationServer) -> http.securityMatcher(authorizationServer.getEndpointsMatcher()));
 			http.authorizeHttpRequests((authorize) -> authorize.anyRequest().authenticated());
 			return http.build();
 		}
@@ -176,6 +176,18 @@ class OAuth2AuthorizationServerWebSecurityConfigurationTests {
 		@Order(2)
 		SecurityFilterChain securityFilterChain(HttpSecurity http) {
 			return http.httpBasic(withDefaults()).build();
+
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class OAuth2AuthorizationServerCustomizationConfiguration {
+
+		@Bean
+		Customizer<HttpSecurity> oauth2AuthorizationServiceCustomizer() {
+			return (http) -> http.oauth2AuthorizationServer((authorizationServer) -> authorizationServer
+				.authorizationEndpoint((endpoint) -> endpoint.consentPage("https://example.com/custom-consent-page")));
 		}
 
 	}

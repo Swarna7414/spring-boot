@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.test.util;
@@ -39,7 +28,6 @@ import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
-import org.springframework.lang.Contract;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 
@@ -101,7 +89,7 @@ public final class TestPropertyValues {
 	 * @since 2.4.0
 	 */
 	public TestPropertyValues and(@Nullable Map<String, String> map) {
-		return (map != null) ? and(map.entrySet().stream(), Pair::fromMapEntry) : this;
+		return (map != null) ? and(map.entrySet().stream(), Pair::fromNonNullValueMapEntry) : this;
 	}
 
 	/**
@@ -258,7 +246,7 @@ public final class TestPropertyValues {
 	 * @return the new instance
 	 */
 	public static TestPropertyValues of(@Nullable Map<String, String> map) {
-		return (map != null) ? of(map.entrySet().stream(), Pair::fromMapEntry) : empty();
+		return (map != null) ? of(map.entrySet().stream(), Pair::fromNonNullValueMapEntry) : empty();
 	}
 
 	/**
@@ -311,7 +299,7 @@ public final class TestPropertyValues {
 			return this.sourceClass;
 		}
 
-		protected String applySuffix(String name) {
+		private String applySuffix(String name) {
 			return (this.suffix != null) ? name + "-" + this.suffix : name;
 		}
 
@@ -327,7 +315,6 @@ public final class TestPropertyValues {
 		private final @Nullable String value;
 
 		private Pair(String name, @Nullable String value) {
-			Assert.hasLength(name, "'name' must not be empty");
 			this.name = name;
 			this.value = value;
 		}
@@ -336,7 +323,7 @@ public final class TestPropertyValues {
 			properties.put(this.name, this.value);
 		}
 
-		public static @Nullable Pair parse(String pair) {
+		public static Pair parse(String pair) {
 			int index = getSeparatorIndex(pair);
 			String name = (index > 0) ? pair.substring(0, index) : pair;
 			String value = (index > 0) ? pair.substring(index + 1) : "";
@@ -361,23 +348,23 @@ public final class TestPropertyValues {
 		 * @return the {@link Pair} instance or {@code null}
 		 * @since 2.4.0
 		 */
-		@Contract("!null -> !null")
-		public static @Nullable Pair fromMapEntry(Map.@Nullable Entry<String, String> entry) {
-			return (entry != null) ? of(entry.getKey(), entry.getValue()) : null;
+		public static Pair fromMapEntry(Map.Entry<String, @Nullable String> entry) {
+			return of(entry.getKey(), entry.getValue());
+		}
+
+		private static Pair fromNonNullValueMapEntry(Map.Entry<String, String> entry) {
+			return of(entry.getKey(), entry.getValue());
 		}
 
 		/**
 		 * Factory method to create a {@link Pair} from a name and value.
 		 * @param name the name
 		 * @param value the value
-		 * @return the {@link Pair} instance or {@code null}
+		 * @return the {@link Pair}
 		 * @since 2.4.0
 		 */
-		public static @Nullable Pair of(@Nullable String name, @Nullable String value) {
-			if (StringUtils.hasLength(name)) {
-				return new Pair(name, value);
-			}
-			return null;
+		public static Pair of(String name, @Nullable String value) {
+			return new Pair(name, value);
 		}
 
 	}
@@ -387,29 +374,38 @@ public final class TestPropertyValues {
 	 */
 	private class SystemPropertiesHandler implements Closeable {
 
-		private final Map<String, String> previous;
+		private final Map<String, @Nullable String> previous;
 
 		SystemPropertiesHandler() {
 			this.previous = apply(TestPropertyValues.this.properties);
 		}
 
-		private Map<String, String> apply(Map<String, ?> properties) {
-			Map<String, String> previous = new LinkedHashMap<>();
+		private static Map<String, @Nullable String> apply(Map<String, @Nullable Object> properties) {
+			Map<String, @Nullable String> previous = new LinkedHashMap<>();
 			properties.forEach((name, value) -> previous.put(name, setOrClear(name, (String) value)));
 			return previous;
 		}
 
-		@Override
-		public void close() {
-			this.previous.forEach(this::setOrClear);
-		}
-
-		private String setOrClear(String name, String value) {
+		private static @Nullable String setOrClear(String name, @Nullable String value) {
 			Assert.notNull(name, "'name' must not be null");
 			if (!StringUtils.hasLength(value)) {
 				return (String) System.getProperties().remove(name);
 			}
 			return (String) System.getProperties().setProperty(name, value);
+		}
+
+		@Override
+		public void close() {
+			this.previous.forEach(this::restore);
+		}
+
+		private void restore(String name, @Nullable String value) {
+			if (value != null) {
+				System.setProperty(name, value);
+			}
+			else {
+				System.clearProperty(name);
+			}
 		}
 
 	}

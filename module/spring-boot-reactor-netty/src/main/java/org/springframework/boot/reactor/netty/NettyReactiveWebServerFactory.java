@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.reactor.netty;
@@ -30,6 +19,8 @@ import reactor.netty.http.HttpProtocol;
 import reactor.netty.http.server.HttpServer;
 
 import org.springframework.boot.ssl.SslBundles;
+import org.springframework.boot.web.server.ForwardedRequestHeaders;
+import org.springframework.boot.web.server.ForwardedRequestHeaders.Naming;
 import org.springframework.boot.web.server.Shutdown;
 import org.springframework.boot.web.server.Ssl;
 import org.springframework.boot.web.server.WebServer;
@@ -56,8 +47,6 @@ public class NettyReactiveWebServerFactory extends AbstractReactiveWebServerFact
 	private final List<NettyRouteProvider> routeProviders = new ArrayList<>();
 
 	private @Nullable Duration lifecycleTimeout;
-
-	private boolean useForwardHeaders;
 
 	private @Nullable ReactorResourceFactory resourceFactory;
 
@@ -134,9 +123,15 @@ public class NettyReactiveWebServerFactory extends AbstractReactiveWebServerFact
 	/**
 	 * Set if x-forward-* headers should be processed.
 	 * @param useForwardHeaders if x-forward headers should be used
+	 * @deprecated since 4.2.0 for removal in 4.4.0 in favor of
+	 * {@link #setForwardedRequestHeaders(ForwardedRequestHeaders)}
 	 */
+	@Deprecated(since = "4.2.0", forRemoval = true)
 	public void setUseForwardHeaders(boolean useForwardHeaders) {
-		this.useForwardHeaders = useForwardHeaders;
+		ForwardedRequestHeaders existing = getForwardedRequestHeaders();
+		Assert.state(existing == null || ForwardedRequestHeaders.X_FORWARDED_WITHOUT_PREFIX.equals(existing),
+				"Forwarded request headers have already been configured");
+		setForwardedRequestHeaders((useForwardHeaders) ? ForwardedRequestHeaders.X_FORWARDED_WITHOUT_PREFIX : null);
 	}
 
 	/**
@@ -157,8 +152,15 @@ public class NettyReactiveWebServerFactory extends AbstractReactiveWebServerFact
 			CompressionCustomizer compressionCustomizer = new CompressionCustomizer(getCompression());
 			server = compressionCustomizer.apply(server);
 		}
-		server = server.protocol(listProtocols()).forwarded(this.useForwardHeaders);
+		server = configureForwardedHeaders(server.protocol(listProtocols()));
 		return applyCustomizers(server);
+	}
+
+	private HttpServer configureForwardedHeaders(HttpServer server) {
+		ForwardedRequestHeaders forwardedHeaders = getForwardedRequestHeaders();
+		return (forwardedHeaders != null)
+				? server.forwarded(forwardedHeaders.naming() == Naming.RFC_7239, forwardedHeaders.usePrefix())
+				: server.noForwarded();
 	}
 
 	private HttpServer customizeSslConfiguration(HttpServer httpServer, Ssl ssl) {

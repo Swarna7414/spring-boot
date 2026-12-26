@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.maven;
@@ -26,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.boot.buildpack.platform.build.BuildRequest;
 import org.springframework.boot.buildpack.platform.build.BuildpackReference;
 import org.springframework.boot.buildpack.platform.build.Cache;
+import org.springframework.boot.buildpack.platform.build.LocalCache;
 import org.springframework.boot.buildpack.platform.build.PullPolicy;
 import org.springframework.boot.buildpack.platform.docker.type.Binding;
 import org.springframework.boot.buildpack.platform.docker.type.ImageName;
@@ -74,11 +64,11 @@ public class Image {
 
 	@Nullable List<String> tags;
 
-	@Nullable CacheInfo buildWorkspace;
+	@Nullable LocalCacheInfo buildWorkspace;
 
 	@Nullable CacheInfo buildCache;
 
-	@Nullable CacheInfo launchCache;
+	@Nullable LocalCacheInfo launchCache;
 
 	@Nullable String createdDate;
 
@@ -125,8 +115,10 @@ public class Image {
 	}
 
 	/**
-	 * The name of the run image to use to create the image.
-	 * @return the builder image name
+	 * The name of the run image to use to create the image. When {@code null}, a default
+	 * run image is used if no builder has been configured, otherwise the run image
+	 * bundled with the builder is used.
+	 * @return the run image name
 	 */
 	public @Nullable String getRunImage() {
 		return this.runImage;
@@ -284,7 +276,7 @@ public class Image {
 			request = request.withTags(this.tags.stream().map(ImageReference::of).toList());
 		}
 		if (this.buildWorkspace != null) {
-			Cache cache = this.buildWorkspace.asCache();
+			LocalCache cache = this.buildWorkspace.asCache();
 			Assert.state(cache != null, "'cache' must not be null");
 			request = request.withBuildWorkspace(cache);
 		}
@@ -294,7 +286,7 @@ public class Image {
 			request = request.withBuildCache(cache);
 		}
 		if (this.launchCache != null) {
-			Cache cache = this.launchCache.asCache();
+			LocalCache cache = this.launchCache.asCache();
 			Assert.state(cache != null, "'cache' must not be null");
 			request = request.withLaunchCache(cache);
 		}

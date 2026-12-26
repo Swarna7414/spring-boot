@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.gradle.tasks.bundling;
@@ -49,12 +38,13 @@ import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.DependencySet;
 import org.gradle.api.artifacts.ProjectDependency;
 import org.gradle.api.artifacts.ResolvableDependencies;
+import org.gradle.api.artifacts.component.ComponentArtifactIdentifier;
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.artifacts.result.ResolvedArtifactResult;
 import org.gradle.api.internal.file.archive.ZipEntryConstants;
 import org.gradle.api.tasks.bundling.AbstractArchiveTask;
 import org.gradle.api.tasks.bundling.Jar;
-import org.gradle.internal.component.external.model.ModuleComponentArtifactIdentifier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -80,7 +70,6 @@ import static org.mockito.Mockito.mock;
 abstract class AbstractBootArchiveTests<T extends Jar & BootArchive> {
 
 	@TempDir
-	@SuppressWarnings("NullAway.Init")
 	File temp;
 
 	private final Class<T> taskClass;
@@ -88,6 +77,8 @@ abstract class AbstractBootArchiveTests<T extends Jar & BootArchive> {
 	private final String launcherClass;
 
 	private final String libPath;
+
+	private final @Nullable String libProvidedPath;
 
 	private final String classesPath;
 
@@ -97,11 +88,12 @@ abstract class AbstractBootArchiveTests<T extends Jar & BootArchive> {
 
 	private T task;
 
-	protected AbstractBootArchiveTests(Class<T> taskClass, String launcherClass, String libPath, String classesPath,
-			String indexPath) {
+	protected AbstractBootArchiveTests(Class<T> taskClass, String launcherClass, String libPath,
+			@Nullable String libProvidedPath, String classesPath, String indexPath) {
 		this.taskClass = taskClass;
 		this.launcherClass = launcherClass;
 		this.libPath = libPath;
+		this.libProvidedPath = libProvidedPath;
 		this.classesPath = classesPath;
 		this.indexPath = indexPath;
 	}
@@ -125,6 +117,8 @@ abstract class AbstractBootArchiveTests<T extends Jar & BootArchive> {
 			assertThat(jarFile.getManifest().getMainAttributes().getValue("Spring-Boot-Classes"))
 				.isEqualTo(this.classesPath);
 			assertThat(jarFile.getManifest().getMainAttributes().getValue("Spring-Boot-Lib")).isEqualTo(this.libPath);
+			assertThat(jarFile.getManifest().getMainAttributes().getValue("Spring-Boot-Lib-Provided"))
+				.isEqualTo(this.libProvidedPath);
 			assertThat(jarFile.getManifest().getMainAttributes().getValue("Spring-Boot-Version")).isNotNull();
 			assertThat(jarFile.getManifest().getMainAttributes().getValue("Implementation-Title"))
 				.isEqualTo(this.project.getName());
@@ -245,6 +239,25 @@ abstract class AbstractBootArchiveTests<T extends Jar & BootArchive> {
 		executeTask();
 		try (JarFile jarFile = new JarFile(this.task.getArchiveFile().get().getAsFile())) {
 			assertThat(jarFile.getEntry(this.libPath + "/test.pom")).isNull();
+		}
+	}
+
+	@Test
+	void additionalConfigurationMetadataIsExcluded() throws IOException {
+		this.task.getMainClass().set("com.example.Main");
+		File classpathDirectory = new File(this.temp, "classes");
+		File additionalMetadata = new File(classpathDirectory,
+				"META-INF/additional-spring-configuration-metadata.json");
+		additionalMetadata.getParentFile().mkdirs();
+		additionalMetadata.createNewFile();
+		File metadata = new File(classpathDirectory, "META-INF/spring-configuration-metadata.json");
+		metadata.createNewFile();
+		this.task.classpath(classpathDirectory);
+		executeTask();
+		try (JarFile jarFile = new JarFile(this.task.getArchiveFile().get().getAsFile())) {
+			assertThat(getEntryNames(jarFile))
+				.noneMatch((name) -> name.endsWith("META-INF/additional-spring-configuration-metadata.json"))
+				.anyMatch((name) -> name.endsWith("META-INF/spring-configuration-metadata.json"));
 		}
 	}
 
@@ -752,7 +765,7 @@ abstract class AbstractBootArchiveTests<T extends Jar & BootArchive> {
 	}
 
 	private ResolvedArtifactResult mockArtifact(String fileName, String group, String module, String version) {
-		ModuleComponentArtifactIdentifier moduleId = mock(ModuleComponentArtifactIdentifier.class);
+		ComponentArtifactIdentifier moduleId = mock(ComponentArtifactIdentifier.class);
 		ModuleComponentIdentifier componentId = mock(ModuleComponentIdentifier.class);
 		given(moduleId.getComponentIdentifier()).willReturn(componentId);
 		given(componentId.getGroup()).willReturn(group);

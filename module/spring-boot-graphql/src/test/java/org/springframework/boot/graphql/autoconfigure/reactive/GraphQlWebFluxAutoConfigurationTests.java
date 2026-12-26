@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.graphql.autoconfigure.reactive;
@@ -22,6 +11,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import graphql.schema.idl.TypeRuntimeWiring;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
@@ -37,6 +27,7 @@ import org.springframework.boot.test.context.runner.ReactiveWebApplicationContex
 import org.springframework.boot.testsupport.classpath.resources.WithResource;
 import org.springframework.boot.webflux.autoconfigure.HttpHandlerAutoConfiguration;
 import org.springframework.boot.webflux.autoconfigure.WebFluxAutoConfiguration;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -47,6 +38,7 @@ import org.springframework.graphql.server.webflux.GraphQlHttpHandler;
 import org.springframework.graphql.server.webflux.GraphQlSseHandler;
 import org.springframework.graphql.server.webflux.GraphQlWebSocketHandler;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
@@ -133,9 +125,9 @@ class GraphQlWebFluxAutoConfigurationTests {
 				.expectBody(String.class)
 				.returnResult();
 			assertThat(result.getResponseBody()).contains("event:next",
-					"data:{\"data\":{\"booksOnSale\":{\"id\":\"book-1\",\"name\":\"GraphQL for beginners\",\"pageCount\":100,\"author\":\"John GraphQL\"}}}",
+					"data: {\"data\":{\"booksOnSale\":{\"id\":\"book-1\",\"name\":\"GraphQL for beginners\",\"pageCount\":100,\"author\":\"John GraphQL\"}}}",
 					"event:next",
-					"data:{\"data\":{\"booksOnSale\":{\"id\":\"book-2\",\"name\":\"Harry Potter and the Philosopher's Stone\",\"pageCount\":223,\"author\":\"Joanne Rowling\"}}}",
+					"data: {\"data\":{\"booksOnSale\":{\"id\":\"book-2\",\"name\":\"Harry Potter and the Philosopher's Stone\",\"pageCount\":223,\"author\":\"Joanne Rowling\"}}}",
 					"event:complete");
 		});
 	}
@@ -168,6 +160,30 @@ class GraphQlWebFluxAutoConfigurationTests {
 				.expectHeader()
 				.valueEquals("Allow", "POST");
 		});
+	}
+
+	@Test
+	void httpOptionsShouldAdvertiseAllowedMethods() {
+		testWithWebClient((client) -> client.options()
+			.uri("/graphql")
+			.exchange()
+			.expectStatus()
+			.isNoContent()
+			.expectHeader()
+			.valueEquals("Allow", "POST,OPTIONS"));
+	}
+
+	@Test
+	void httpOptionsShouldAdvertiseConfiguredMethods() {
+		this.contextRunner.withPropertyValues("spring.graphql.http.methods=GET,POST")
+			.run((context) -> testWithWebClient(context, (client) -> client.options()
+				.uri("/graphql")
+				.exchange()
+				.expectStatus()
+				.isNoContent()
+				.expectHeader()
+				.value("Allow",
+						(allow) -> assertThat(allow.split(",")).containsExactlyInAnyOrder("GET", "POST", "OPTIONS"))));
 	}
 
 	@Test
@@ -263,13 +279,18 @@ class GraphQlWebFluxAutoConfigurationTests {
 	void shouldConfigureWebSocketProperties() {
 		this.contextRunner
 			.withPropertyValues("spring.graphql.websocket.path=/ws",
-					"spring.graphql.websocket.connection-init-timeout=120s", "spring.graphql.websocket.keep-alive=30s")
+					"spring.graphql.websocket.connection-init-timeout=120s", "spring.graphql.websocket.keep-alive=30s",
+					"spring.graphql.cors.allowed-origins=https://example.com")
 			.run((context) -> {
 				assertThat(context).hasSingleBean(GraphQlWebSocketHandler.class);
 				GraphQlWebSocketHandler graphQlWebSocketHandler = context.getBean(GraphQlWebSocketHandler.class);
 				assertThat(graphQlWebSocketHandler).extracting("initTimeoutDuration")
 					.isEqualTo(Duration.ofSeconds(120));
 				assertThat(graphQlWebSocketHandler).extracting("keepAliveDuration").isEqualTo(Duration.ofSeconds(30));
+				assertThat(graphQlWebSocketHandler).extracting("corsConfiguration")
+					.extracting("allowedOrigins")
+					.asInstanceOf(InstanceOfAssertFactories.LIST)
+					.containsExactly("https://example.com");
 			});
 	}
 
@@ -292,6 +313,55 @@ class GraphQlWebFluxAutoConfigurationTests {
 	}
 
 	@Test
+	void shouldConfigureHttpMethods() {
+		this.contextRunner.withPropertyValues("spring.graphql.http.methods=GET,POST").run((context) -> {
+			GraphQlHttpHandler handler = context.getBean(GraphQlHttpHandler.class);
+			assertThat(handler.getHttpMethods()).containsExactlyInAnyOrder(HttpMethod.GET, HttpMethod.POST);
+		});
+	}
+
+	@Test
+	void shouldConfigureSseMethods() {
+		this.contextRunner.withPropertyValues("spring.graphql.http.sse.methods=GET,POST").run((context) -> {
+			GraphQlSseHandler handler = context.getBean(GraphQlSseHandler.class);
+			assertThat(handler.getHttpMethods()).containsExactlyInAnyOrder(HttpMethod.GET, HttpMethod.POST);
+		});
+	}
+
+	@Test
+	void httpGetQueryShouldWorkWhenConfigured() {
+		this.contextRunner.withPropertyValues("spring.graphql.http.methods=GET,POST")
+			.run((context) -> testWithWebClient(context, (client) -> {
+				String query = "{ bookById(id: \"book-1\"){ id name pageCount author } }";
+				client.get()
+					.uri("/graphql?query={query}", query)
+					.accept(MediaType.APPLICATION_GRAPHQL_RESPONSE)
+					.exchange()
+					.expectStatus()
+					.isOk()
+					.expectBody()
+					.jsonPath("data.bookById.name")
+					.isEqualTo("GraphQL for beginners");
+			}));
+	}
+
+	@Test
+	void sseSubscriptionShouldWorkWithGetWhenConfigured() {
+		this.contextRunner.withPropertyValues("spring.graphql.http.sse.methods=GET,POST")
+			.run((context) -> testWithWebClient(context, (client) -> {
+				String query = "subscription TestSubscription { booksOnSale(minPages: 50){ id name pageCount author } }";
+				client.get()
+					.uri("/graphql?query={query}", query)
+					.accept(MediaType.TEXT_EVENT_STREAM)
+					.exchange()
+					.expectStatus()
+					.isOk()
+					.expectHeader()
+					.contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM);
+			}));
+	}
+
+	@Test
 	void routerFunctionShouldHaveOrderZero() {
 		this.contextRunner.withUserConfiguration(CustomRouterFunctions.class).run((context) -> {
 			Map<String, ?> beans = context.getBeansOfType(RouterFunction.class);
@@ -310,17 +380,19 @@ class GraphQlWebFluxAutoConfigurationTests {
 	}
 
 	private void testWithWebClient(Consumer<WebTestClient> consumer) {
-		this.contextRunner.run((context) -> {
-			WebTestClient client = WebTestClient.bindToApplicationContext(context)
-				.configureClient()
-				.defaultHeaders((headers) -> {
-					headers.setContentType(MediaType.APPLICATION_JSON);
-					headers.setAccept(Collections.singletonList(MediaType.APPLICATION_GRAPHQL_RESPONSE));
-				})
-				.baseUrl(BASE_URL)
-				.build();
-			consumer.accept(client);
-		});
+		this.contextRunner.run((context) -> testWithWebClient(context, consumer));
+	}
+
+	private void testWithWebClient(ApplicationContext context, Consumer<WebTestClient> consumer) {
+		WebTestClient client = WebTestClient.bindToApplicationContext(context)
+			.configureClient()
+			.defaultHeaders((headers) -> {
+				headers.setContentType(MediaType.APPLICATION_JSON);
+				headers.setAccept(Collections.singletonList(MediaType.APPLICATION_GRAPHQL_RESPONSE));
+			})
+			.baseUrl(BASE_URL)
+			.build();
+		consumer.accept(client);
 	}
 
 	@Configuration(proxyBeanMethods = false)

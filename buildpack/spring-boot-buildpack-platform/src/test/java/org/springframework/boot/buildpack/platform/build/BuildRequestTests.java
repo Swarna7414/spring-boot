@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.buildpack.platform.build;
@@ -61,7 +50,6 @@ class BuildRequestTests {
 	private static final ZoneId UTC = ZoneId.of("UTC");
 
 	@TempDir
-	@SuppressWarnings("NullAway.Init")
 	File tempDir;
 
 	@Test
@@ -168,6 +156,43 @@ class BuildRequestTests {
 			.withBuilder(ImageReference.of("spring/builder"))
 			.withTrustBuilder(true);
 		assertThat(request.isTrustBuilder()).isTrue();
+	}
+
+	@Test
+	void shouldUseDefaultRunImageWhenBuilderIsNotConfigured() throws IOException {
+		BuildRequest request = BuildRequest.forJarFile(writeTestJarFile("my-app-0.0.1.jar"));
+		assertThat(request.getDefaultRunImage())
+			.hasToString("docker.io/paketobuildpacks/ubuntu-resolute-run-tiny:latest");
+	}
+
+	@Test
+	void shouldNotUseDefaultRunImageWhenCustomBuilderIsConfigured() throws IOException {
+		BuildRequest request = BuildRequest.forJarFile(writeTestJarFile("my-app-0.0.1.jar"))
+			.withBuilder(ImageReference.of("spring/builder"));
+		assertThat(request.getDefaultRunImage()).isNull();
+	}
+
+	@Test
+	void shouldNotUseDefaultRunImageWhenDefaultBuilderIsConfigured() throws IOException {
+		BuildRequest request = BuildRequest.forJarFile(writeTestJarFile("my-app-0.0.1.jar"))
+			.withBuilder(ImageReference.of(BuildRequest.DEFAULT_BUILDER_IMAGE_REF));
+		assertThat(request.getDefaultRunImage()).isNull();
+	}
+
+	@Test
+	void shouldNotUseDefaultRunImageWhenDefaultBuilderWithOtherTagIsConfigured() throws IOException {
+		BuildRequest request = BuildRequest.forJarFile(writeTestJarFile("my-app-0.0.1.jar"))
+			.withBuilder(ImageReference.of(BuildRequest.DEFAULT_BUILDER_IMAGE_NAME + ":0.1.20"));
+		assertThat(request.getDefaultRunImage()).isNull();
+	}
+
+	@Test
+	void shouldUseDefaultRunImageWhenOtherRequestPropertiesChanged() throws IOException {
+		BuildRequest request = BuildRequest.forJarFile(writeTestJarFile("my-app-0.0.1.jar"))
+			.withTrustBuilder(true)
+			.withPublish(true);
+		assertThat(request.getDefaultRunImage())
+			.hasToString("docker.io/paketobuildpacks/ubuntu-resolute-run-tiny:latest");
 	}
 
 	@Test
@@ -323,6 +348,14 @@ class BuildRequestTests {
 		BuildRequest withCache = request.withBuildCache(Cache.bind("/tmp/build-cache"));
 		assertThat(request.getBuildCache()).isNull();
 		assertThat(withCache.getBuildCache()).isEqualTo(Cache.bind("/tmp/build-cache"));
+	}
+
+	@Test
+	void withBuildImageCacheAddsCache() throws IOException {
+		BuildRequest request = BuildRequest.forJarFile(writeTestJarFile("my-app-0.0.1.jar"));
+		BuildRequest withCache = request.withBuildCache(Cache.image("build-cache-image"));
+		assertThat(request.getBuildCache()).isNull();
+		assertThat(withCache.getBuildCache()).isEqualTo(Cache.image("build-cache-image"));
 	}
 
 	@Test

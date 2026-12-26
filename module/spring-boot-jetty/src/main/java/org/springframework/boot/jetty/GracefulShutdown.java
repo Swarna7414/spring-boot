@@ -1,25 +1,11 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jetty;
 
-import java.lang.reflect.Method;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Supplier;
 
 import org.apache.commons.logging.Log;
@@ -29,8 +15,6 @@ import org.eclipse.jetty.server.Server;
 
 import org.springframework.boot.web.server.GracefulShutdownCallback;
 import org.springframework.boot.web.server.GracefulShutdownResult;
-import org.springframework.util.Assert;
-import org.springframework.util.ReflectionUtils;
 
 /**
  * Handles Jetty graceful shutdown.
@@ -55,53 +39,30 @@ final class GracefulShutdown {
 
 	void shutDownGracefully(GracefulShutdownCallback callback) {
 		logger.info("Commencing graceful shutdown. Waiting for active requests to complete");
-		new Thread(() -> awaitShutdown(callback), "jetty-shutdown").start();
-		boolean jetty10 = isJetty10();
+		CountDownLatch shutdownInProgress = new CountDownLatch(1);
+		new Thread(() -> awaitShutdown(callback, shutdownInProgress), "jetty-shutdown").start();
+		try {
+			shutdownInProgress.await();
+		}
+		catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+		}
 		for (Connector connector : this.server.getConnectors()) {
-			shutdown(connector, !jetty10);
-		}
-
-	}
-
-	@SuppressWarnings("unchecked")
-	private void shutdown(Connector connector, boolean getResult) {
-		Future<Void> result;
-		try {
-			result = connector.shutdown();
-		}
-		catch (NoSuchMethodError ex) {
-			Method shutdown = ReflectionUtils.findMethod(connector.getClass(), "shutdown");
-			Assert.state(shutdown != null, "'shutdown' must not be null");
-			result = (Future<Void>) ReflectionUtils.invokeMethod(shutdown, connector);
-		}
-		if (getResult) {
-			try {
-				Assert.state(result != null, "'result' must not be null");
-				result.get();
-			}
-			catch (InterruptedException ex) {
-				Thread.currentThread().interrupt();
-			}
-			catch (ExecutionException ex) {
-				// Continue
-			}
+			shutdown(connector);
 		}
 	}
 
-	private boolean isJetty10() {
-		try {
-			return CompletableFuture.class.equals(Connector.class.getMethod("shutdown").getReturnType());
-		}
-		catch (Exception ex) {
-			return false;
-		}
+	private void shutdown(Connector connector) {
+		connector.shutdown();
 	}
 
-	private void awaitShutdown(GracefulShutdownCallback callback) {
+	private void awaitShutdown(GracefulShutdownCallback callback, CountDownLatch shutdownInProgress) {
+		boolean seenActive = this.activeRequests.get() > 0;
+		shutdownInProgress.countDown();
 		while (!this.aborted && this.activeRequests.get() > 0) {
 			sleep(100);
 		}
-		if (this.aborted) {
+		if (this.aborted && seenActive) {
 			logger.info("Graceful shutdown aborted with one or more requests still active");
 			callback.shutdownComplete(GracefulShutdownResult.REQUESTS_ACTIVE);
 		}
@@ -122,6 +83,10 @@ final class GracefulShutdown {
 
 	void abort() {
 		this.aborted = true;
+	}
+
+	void reset() {
+		this.aborted = false;
 	}
 
 }

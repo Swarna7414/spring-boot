@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jersey.actuate.endpoint.web;
@@ -54,6 +43,7 @@ import org.springframework.boot.actuate.endpoint.web.ExposableWebEndpoint;
 import org.springframework.boot.actuate.endpoint.web.Link;
 import org.springframework.boot.actuate.endpoint.web.WebEndpointResponse;
 import org.springframework.boot.actuate.endpoint.web.WebOperation;
+import org.springframework.boot.actuate.endpoint.web.WebOperationInvocationArguments;
 import org.springframework.boot.actuate.endpoint.web.WebOperationRequestPredicate;
 import org.springframework.boot.actuate.endpoint.web.WebServerNamespace;
 import org.springframework.core.ParameterizedTypeReference;
@@ -170,12 +160,7 @@ public class JerseyEndpointResourceFactory {
 
 		@Override
 		public Response apply(ContainerRequestContext data) {
-			Map<String, Object> arguments = new HashMap<>();
-			if (this.readBody) {
-				arguments.putAll(extractBodyArguments(data));
-			}
-			arguments.putAll(extractPathParameters(data));
-			arguments.putAll(extractQueryParameters(data));
+			Map<String, Object> arguments = getArguments(data);
 			try {
 				JerseySecurityContext securityContext = new JerseySecurityContext(data.getSecurityContext());
 				OperationArgumentResolver serverNamespaceArgumentResolver = OperationArgumentResolver
@@ -191,24 +176,25 @@ public class JerseyEndpointResourceFactory {
 			}
 		}
 
+		private Map<String, Object> getArguments(ContainerRequestContext requestContext) {
+			return WebOperationInvocationArguments.get(this.operation, (arguments) -> {
+				Map<String, Object> pathParameters = extract(requestContext.getUriInfo().getPathParameters());
+				arguments.queryParameters(extractQueryParameters(requestContext));
+				arguments.pathParameters(pathParameters);
+				if (this.readBody && "POST".equals(requestContext.getMethod())) {
+					arguments.body(extractBodyArguments(requestContext));
+				}
+				arguments.remainPathSegments((variable) -> tokenizePathSegments(
+						getRemainingPathSegments(requestContext, pathParameters, variable)));
+			});
+		}
+
 		@SuppressWarnings("unchecked")
 		private Map<String, String> extractBodyArguments(ContainerRequestContext data) {
 			Map<String, String> entity = ((ContainerRequest) data).readEntity(Map.class,
 					new ParameterizedTypeReference<Map<String, String>>() {
 					}.getType());
 			return (entity != null) ? entity : Collections.emptyMap();
-		}
-
-		private Map<String, Object> extractPathParameters(ContainerRequestContext requestContext) {
-			Map<String, Object> pathParameters = extract(requestContext.getUriInfo().getPathParameters());
-			String matchAllRemainingPathSegmentsVariable = this.operation.getRequestPredicate()
-				.getMatchAllRemainingPathSegmentsVariable();
-			if (matchAllRemainingPathSegmentsVariable != null) {
-				String remainingPathSegments = getRemainingPathSegments(requestContext, pathParameters,
-						matchAllRemainingPathSegmentsVariable);
-				pathParameters.put(matchAllRemainingPathSegmentsVariable, tokenizePathSegments(remainingPathSegments));
-			}
-			return pathParameters;
 		}
 
 		private @Nullable String getRemainingPathSegments(ContainerRequestContext requestContext,

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.cloudfoundry.autoconfigure.actuate.endpoint.reactive;
@@ -28,7 +17,6 @@ import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 import org.springframework.boot.cloudfoundry.autoconfigure.actuate.endpoint.AccessLevel;
-import org.springframework.boot.cloudfoundry.autoconfigure.actuate.endpoint.CloudFoundryAuthorizationException;
 import org.springframework.boot.cloudfoundry.autoconfigure.actuate.endpoint.CloudFoundryAuthorizationException.Reason;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -48,11 +36,9 @@ import static org.mockito.BDDMockito.given;
 class SecurityInterceptorTests {
 
 	@Mock
-	@SuppressWarnings("NullAway.Init")
 	private TokenValidator tokenValidator;
 
 	@Mock
-	@SuppressWarnings("NullAway.Init")
 	private SecurityService securityService;
 
 	private SecurityInterceptor interceptor;
@@ -102,9 +88,11 @@ class SecurityInterceptorTests {
 			.header(HttpHeaders.AUTHORIZATION, "bearer " + mockAccessToken())
 			.build());
 		StepVerifier.create(this.interceptor.preHandle(request, "/a"))
-			.consumeErrorWith((ex) -> assertThat(((CloudFoundryAuthorizationException) ex).getReason())
-				.isEqualTo(Reason.SERVICE_UNAVAILABLE))
-			.verify();
+			.consumeNextWith(
+					(response) -> assertThat(response.getStatus()).isEqualTo(Reason.SERVICE_UNAVAILABLE.getStatus())
+						.isEqualTo(Reason.SERVICE_UNAVAILABLE.getStatus()))
+			.expectComplete()
+			.verify(Duration.ofSeconds(30));
 	}
 
 	@Test
@@ -113,9 +101,11 @@ class SecurityInterceptorTests {
 		MockServerWebExchange request = MockServerWebExchange
 			.from(MockServerHttpRequest.get("/a").header(HttpHeaders.AUTHORIZATION, mockAccessToken()).build());
 		StepVerifier.create(this.interceptor.preHandle(request, "/a"))
-			.consumeErrorWith((ex) -> assertThat(((CloudFoundryAuthorizationException) ex).getReason())
-				.isEqualTo(Reason.SERVICE_UNAVAILABLE))
-			.verify();
+			.consumeNextWith(
+					(response) -> assertThat(response.getStatus()).isEqualTo(Reason.SERVICE_UNAVAILABLE.getStatus())
+						.isEqualTo(Reason.SERVICE_UNAVAILABLE.getStatus()))
+			.expectComplete()
+			.verify(Duration.ofSeconds(30));
 	}
 
 	@Test

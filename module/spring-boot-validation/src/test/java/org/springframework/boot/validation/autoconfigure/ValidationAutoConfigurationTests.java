@@ -1,23 +1,13 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.validation.autoconfigure;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import jakarta.validation.ConstraintViolationException;
@@ -28,10 +18,12 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.BeanFactoryUtils;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.autoconfigure.context.ConfigurationPropertiesAutoConfiguration;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.validation.autoconfigure.ValidationAutoConfigurationTests.CustomValidatorConfiguration.TestBeanPostProcessor;
@@ -61,6 +53,7 @@ import static org.mockito.Mockito.mock;
  * @author Stephane Nicoll
  * @author Phillip Webb
  * @author Yanming Zhou
+ * @author Taha Berk Amca
  */
 class ValidationAutoConfigurationTests {
 
@@ -197,6 +190,20 @@ class ValidationAutoConfigurationTests {
 	}
 
 	@Test
+	void methodValidationReusesCglibProxyClassAcrossContexts() {
+		assertCglibProxyClassReused(this.contextRunner.withUserConfiguration(SampleService.class));
+	}
+
+	@Test
+	void methodValidationReusesCglibProxyClassWithConfigurationProperties() {
+		ApplicationContextRunner runner = this.contextRunner
+			.withConfiguration(AutoConfigurations.of(ConfigurationPropertiesAutoConfiguration.class))
+			.withUserConfiguration(SampleService.class);
+		runner.run((context) -> assertThat(context).hasSingleBean(MethodValidationExcludeFilter.class));
+		assertCglibProxyClassReused(runner);
+	}
+
+	@Test
 	void validationCanBeConfiguredToUseJdkProxy() {
 		this.contextRunner.withUserConfiguration(AnotherSampleServiceConfiguration.class)
 			.withPropertyValues("spring.aop.proxy-target-class=false")
@@ -282,6 +289,20 @@ class ValidationAutoConfigurationTests {
 
 	private boolean isPrimaryBean(AssertableApplicationContext context, String beanName) {
 		return ((BeanDefinitionRegistry) context.getSourceApplicationContext()).getBeanDefinition(beanName).isPrimary();
+	}
+
+	private void assertCglibProxyClassReused(ApplicationContextRunner runner) {
+		assertThat(getSampleServiceProxyClass(runner)).isSameAs(getSampleServiceProxyClass(runner));
+	}
+
+	private Class<?> getSampleServiceProxyClass(ApplicationContextRunner runner) {
+		AtomicReference<Class<?>> proxyClass = new AtomicReference<>();
+		runner.run((context) -> {
+			SampleService bean = context.getBean(SampleService.class);
+			assertThat(AopUtils.isCglibProxy(bean)).isTrue();
+			proxyClass.set(bean.getClass());
+		});
+		return proxyClass.get();
 	}
 
 	@Configuration(proxyBeanMethods = false)

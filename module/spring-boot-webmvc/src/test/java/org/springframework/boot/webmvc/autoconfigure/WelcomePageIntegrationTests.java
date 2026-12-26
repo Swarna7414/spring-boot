@@ -1,29 +1,15 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.webmvc.autoconfigure;
-
-import java.net.URI;
 
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.context.PropertyPlaceholderAutoConfiguration;
 import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.testsupport.classpath.resources.WithResource;
 import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
@@ -32,8 +18,7 @@ import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.boot.web.server.servlet.context.AnnotationConfigServletWebServerApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.RequestEntity;
-import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.client.RestTestClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -53,7 +38,7 @@ class WelcomePageIntegrationTests {
 				WebMvcAutoConfiguration.class, HttpMessageConvertersAutoConfiguration.class,
 				TomcatServletWebServerAutoConfiguration.class, DispatcherServletAutoConfiguration.class));
 
-	private final TestRestTemplate template = new TestRestTemplate();
+	private final RestTestClient client = RestTestClient.bindToServer().build();
 
 	@Test
 	void contentStrategyWithWelcomePage() {
@@ -61,12 +46,12 @@ class WelcomePageIntegrationTests {
 			WebServer webServer = ((WebServerApplicationContext) context.getSourceApplicationContext()).getWebServer();
 			assertThat(webServer).isNotNull();
 			int port = webServer.getPort();
-			RequestEntity<?> entity = RequestEntity.get(new URI("http://localhost:" + port + "/"))
+			this.client.get()
+				.uri("http://localhost:" + port + "/")
 				.header("Accept", MediaType.ALL.toString())
-				.build();
-			ResponseEntity<String> content = this.template.exchange(entity, String.class);
-			assertThat(content.getBody()).contains("custom welcome page");
-			assertThat(content.getStatusCode()).isEqualTo(HttpStatus.OK);
+				.exchangeSuccessfully()
+				.expectBody(String.class)
+				.value((body) -> assertThat(body).contains("custom welcome page"));
 		});
 	}
 
@@ -76,11 +61,12 @@ class WelcomePageIntegrationTests {
 			WebServer webServer = ((WebServerApplicationContext) context.getSourceApplicationContext()).getWebServer();
 			assertThat(webServer).isNotNull();
 			int port = webServer.getPort();
-			RequestEntity<?> entity = RequestEntity.get(new URI("http://localhost:" + port + "/"))
+			this.client.get()
+				.uri("http://localhost:" + port + "/")
 				.header("Accept", "spring/boot")
-				.build();
-			ResponseEntity<String> content = this.template.exchange(entity, String.class);
-			assertThat(content.getStatusCode()).isEqualTo(HttpStatus.NOT_ACCEPTABLE);
+				.exchange()
+				.expectStatus()
+				.isEqualTo(HttpStatus.NOT_ACCEPTABLE);
 		});
 	}
 

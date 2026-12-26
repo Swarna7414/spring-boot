@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.actuate.autoconfigure.integrationtest;
@@ -36,8 +25,9 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
  * @param <C> the application context type
  * @param <A> the assertions
  * @author Madhura Bhave
+ * @author Wan bin yu
  */
-public abstract class AbstractHealthEndpointAdditionalPathIntegrationTests<T extends AbstractApplicationContextRunner<T, C, A>, C extends ConfigurableApplicationContext, A extends ApplicationContextAssertProvider<C>> {
+public abstract class AbstractHealthEndpointAdditionalPathIntegrationTests<T extends AbstractApplicationContextRunner<T, C, A>, C extends ConfigurableApplicationContext, A extends ApplicationContextAssertProvider<A, C>> {
 
 	private final T runner;
 
@@ -55,6 +45,15 @@ public abstract class AbstractHealthEndpointAdditionalPathIntegrationTests<T ext
 	}
 
 	@Test
+	void groupIsAvailableAtAdditionalPathWithMultipleSegments() {
+		this.runner
+			.withPropertyValues("management.endpoint.health.group.live.include=diskSpace",
+					"management.endpoint.health.group.live.additional-path=server:/myBasePath/health",
+					"management.endpoint.health.group.live.show-components=always")
+			.run(withWebTestClient((client) -> testResponses(client, "/myBasePath/health"), "local.server.port"));
+	}
+
+	@Test
 	void multipleGroupsAreAvailableAtAdditionalPaths() {
 		this.runner
 			.withPropertyValues("management.endpoint.health.group.one.include=diskSpace",
@@ -64,6 +63,27 @@ public abstract class AbstractHealthEndpointAdditionalPathIntegrationTests<T ext
 					"management.endpoint.health.group.one.show-components=always",
 					"management.endpoint.health.group.two.show-components=always")
 			.run(withWebTestClient((client) -> testResponses(client, "/alpha", "/bravo"), "local.server.port"));
+	}
+
+	@Test
+	void healthComponentIsAvailableWhenMultiSegmentAdditionalPathIsConfigured() {
+		this.runner
+			.withPropertyValues("management.endpoint.health.show-components=always",
+					"management.endpoint.health.group.live.include=diskSpace",
+					"management.endpoint.health.group.live.additional-path=server:/myBasePath/health",
+					"management.endpoint.health.group.live.show-components=always")
+			.run(withWebTestClient((client) -> {
+				testResponses(client, "/myBasePath/health");
+				client.get()
+					.uri("/actuator/health/diskSpace")
+					.accept(MediaType.APPLICATION_JSON)
+					.exchange()
+					.expectStatus()
+					.isOk()
+					.expectBody()
+					.jsonPath("status")
+					.isEqualTo("UP");
+			}, "local.server.port"));
 	}
 
 	@Test

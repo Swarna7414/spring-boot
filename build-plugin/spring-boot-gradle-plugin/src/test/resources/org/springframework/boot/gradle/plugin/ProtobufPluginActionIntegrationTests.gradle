@@ -1,0 +1,57 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+plugins {
+	id 'org.springframework.boot' version '{version}'
+	id 'java'
+}
+
+apply plugin: 'com.google.protobuf'
+
+group = 'com.example'
+version = '0.0.1'
+
+repositories {
+	{offlineMavenRepository}
+}
+
+dependencies {
+	implementation("com.google.protobuf:protobuf-java:4.34.0")
+	implementation("io.grpc:grpc-util:1.79.0")
+}
+
+protobuf {
+	plugins {
+		grpc {}
+	}
+}
+
+tasks.register("protocArtifact") {
+	doFirst {
+		protobuf {
+			protoc {
+				println "protoc artifact: '$artifact'"
+			}
+		}
+	}
+}
+
+tasks.register("grpcPlugin") {
+	doFirst {
+		protobuf {
+			plugins {
+				grpc {
+					println "grpc plugin artifact: '$artifact'"
+				}
+			}
+		}
+	}
+}
+
+tasks.register("generateProtoTasksGrpcPluginOptions") {
+	doFirst {
+		tasks.withType(com.google.protobuf.gradle.GenerateProtoTask).each { println "${it.name}: ${it.pluginsForCaching.collect { it.options }}" }
+	}
+}

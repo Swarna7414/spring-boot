@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.flyway.autoconfigure;
@@ -49,9 +38,6 @@ import org.flywaydb.database.oracle.OracleConfigurationExtension;
 import org.flywaydb.database.postgresql.PostgreSQLConfigurationExtension;
 import org.flywaydb.database.sqlserver.SQLServerConfigurationExtension;
 import org.hibernate.engine.transaction.jta.platform.internal.NoJtaPlatform;
-import org.jooq.DSLContext;
-import org.jooq.SQLDialect;
-import org.jooq.impl.DefaultDSLContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
@@ -60,7 +46,6 @@ import org.postgresql.Driver;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.predicate.RuntimeHintsPredicates;
 import org.springframework.beans.factory.BeanCreationException;
-import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration.FlywayAutoConfigurationRuntimeHints;
@@ -206,8 +191,8 @@ class FlywayAutoConfigurationTests {
 		this.contextRunner
 			.withUserConfiguration(EmbeddedDataSourceConfiguration.class, JdbcConnectionDetailsConfiguration.class,
 					MockFlywayMigrationStrategy.class)
-			.withPropertyValues("spring.datasource.url=jdbc:hsqldb:mem:flywaytest", "spring.datasource.user=some-user",
-					"spring.datasource.password=some-password",
+			.withPropertyValues("spring.datasource.url=jdbc:hsqldb:mem:flywaytest",
+					"spring.datasource.username=some-user", "spring.datasource.password=some-password",
 					"spring.datasource.driver-class-name=org.hsqldb.jdbc.JDBCDriver")
 			.run((context) -> {
 				Flyway flyway = context.getBean(Flyway.class);
@@ -823,37 +808,6 @@ class FlywayAutoConfigurationTests {
 	}
 
 	@Test
-	void whenFlywayIsAutoConfiguredThenJooqDslContextDependsOnFlywayBeans() {
-		this.contextRunner.withUserConfiguration(EmbeddedDataSourceConfiguration.class, JooqConfiguration.class)
-			.run((context) -> {
-				BeanDefinition beanDefinition = context.getBeanFactory().getBeanDefinition("dslContext");
-				assertThat(beanDefinition.getDependsOn()).containsExactlyInAnyOrder("flywayInitializer", "flyway");
-			});
-	}
-
-	@Test
-	void whenCustomMigrationInitializerIsDefinedThenJooqDslContextDependsOnIt() {
-		this.contextRunner
-			.withUserConfiguration(EmbeddedDataSourceConfiguration.class, JooqConfiguration.class,
-					CustomFlywayMigrationInitializer.class)
-			.run((context) -> {
-				BeanDefinition beanDefinition = context.getBeanFactory().getBeanDefinition("dslContext");
-				assertThat(beanDefinition.getDependsOn()).containsExactlyInAnyOrder("flywayMigrationInitializer",
-						"flyway");
-			});
-	}
-
-	@Test
-	void whenCustomFlywayIsDefinedThenJooqDslContextDependsOnIt() {
-		this.contextRunner
-			.withUserConfiguration(EmbeddedDataSourceConfiguration.class, JooqConfiguration.class, CustomFlyway.class)
-			.run((context) -> {
-				BeanDefinition beanDefinition = context.getBeanFactory().getBeanDefinition("dslContext");
-				assertThat(beanDefinition.getDependsOn()).containsExactlyInAnyOrder("customFlyway");
-			});
-	}
-
-	@Test
 	void scriptPlaceholderPrefixIsCorrectlyMapped() {
 		this.contextRunner.withUserConfiguration(EmbeddedDataSourceConfiguration.class)
 			.withPropertyValues("spring.flyway.script-placeholder-prefix=SPP")
@@ -896,6 +850,8 @@ class FlywayAutoConfigurationTests {
 		new FlywayAutoConfigurationRuntimeHints().registerHints(runtimeHints, getClass().getClassLoader());
 		assertThat(RuntimeHintsPredicates.resource().forResource("db/migration/")).accepts(runtimeHints);
 		assertThat(RuntimeHintsPredicates.resource().forResource("db/migration/V1__init.sql")).accepts(runtimeHints);
+		assertThat(RuntimeHintsPredicates.resource().forResource("db/migration/nested/V2__users.sql"))
+			.accepts(runtimeHints);
 	}
 
 	@Test
@@ -1182,16 +1138,6 @@ class FlywayAutoConfigurationTests {
 		@Order(0)
 		FlywayConfigurationCustomizer customizerTwo() {
 			return (configuration) -> configuration.connectRetries(10).baselineDescription("<< Custom baseline >>");
-		}
-
-	}
-
-	@Configuration(proxyBeanMethods = false)
-	static class JooqConfiguration {
-
-		@Bean
-		DSLContext dslContext() {
-			return new DefaultDSLContext(SQLDialect.H2);
 		}
 
 	}

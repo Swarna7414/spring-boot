@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.web.server.context;
@@ -26,15 +15,6 @@ import org.springframework.context.SmartLifecycle;
  * @since 4.0.0
  */
 public final class WebServerGracefulShutdownLifecycle implements SmartLifecycle {
-
-	/**
-	 * {@link SmartLifecycle#getPhase() SmartLifecycle phase} in which graceful shutdown
-	 * of the web server is performed.
-	 * @deprecated as of 4.0.0 in favor of
-	 * {@link WebServerApplicationContext#GRACEFUL_SHUTDOWN_PHASE}
-	 */
-	@Deprecated(since = "4.0.0", forRemoval = true)
-	public static final int SMART_LIFECYCLE_PHASE = SmartLifecycle.DEFAULT_PHASE - 1024;
 
 	private final WebServer webServer;
 

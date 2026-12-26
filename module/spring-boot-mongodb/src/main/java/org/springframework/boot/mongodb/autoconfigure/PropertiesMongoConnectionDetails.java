@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.mongodb.autoconfigure;
@@ -53,29 +42,35 @@ public class PropertiesMongoConnectionDetails implements MongoConnectionDetails 
 	@Override
 	public ConnectionString getConnectionString() {
 		// protocol://[username:password@]host1[:port1][,host2[:port2],...[,hostN[:portN]]][/[database.collection][?options]]
-		if (this.properties.getUri() != null) {
-			return new ConnectionString(this.properties.getUri());
-		}
+		String uri = this.properties.getUri();
+		return (uri != null) ? new ConnectionString(uri) : buildConnectionString();
+	}
+
+	private ConnectionString buildConnectionString() {
 		StringBuilder builder = new StringBuilder(getProtocol()).append("://");
-		if (this.properties.getUsername() != null) {
-			builder.append(encode(this.properties.getUsername()));
+		String username = this.properties.getUsername();
+		char[] password = this.properties.getPassword();
+		String host = this.properties.getHost();
+		Integer port = this.properties.getPort();
+		String database = this.properties.getMongoClientDatabase();
+		List<String> additionalHosts = this.properties.getAdditionalHosts();
+		if (username != null) {
+			builder.append(encode(username));
 			builder.append(":");
-			if (this.properties.getPassword() != null) {
-				builder.append(encode(this.properties.getPassword()));
-			}
+			builder.append((password != null) ? encode(new String(password)) : "");
 			builder.append("@");
 		}
-		builder.append((this.properties.getHost() != null) ? this.properties.getHost() : "localhost");
-		if (this.properties.getPort() != null) {
+		builder.append((host != null) ? host : "localhost");
+		if (port != null) {
 			builder.append(":");
-			builder.append(this.properties.getPort());
+			builder.append(port);
 		}
-		if (this.properties.getAdditionalHosts() != null) {
+		if (additionalHosts != null) {
 			builder.append(",");
-			builder.append(String.join(",", this.properties.getAdditionalHosts()));
+			builder.append(String.join(",", additionalHosts));
 		}
 		builder.append("/");
-		builder.append(this.properties.getMongoClientDatabase());
+		builder.append((database != null) ? encode(database) : "");
 		List<String> options = getOptions();
 		if (!options.isEmpty()) {
 			builder.append("?");
@@ -93,11 +88,7 @@ public class PropertiesMongoConnectionDetails implements MongoConnectionDetails 
 	}
 
 	private String encode(String input) {
-		return URLEncoder.encode(input, StandardCharsets.UTF_8);
-	}
-
-	private char[] encode(char[] input) {
-		return URLEncoder.encode(new String(input), StandardCharsets.UTF_8).toCharArray();
+		return URLEncoder.encode(input, StandardCharsets.UTF_8).replace("+", "%20");
 	}
 
 	@Override
@@ -114,12 +105,15 @@ public class PropertiesMongoConnectionDetails implements MongoConnectionDetails 
 	}
 
 	private List<String> getOptions() {
+		String replicaSetName = this.properties.getReplicaSetName();
+		String username = this.properties.getUsername();
+		String authenticationDatabase = this.properties.getAuthenticationDatabase();
 		List<String> options = new ArrayList<>();
-		if (StringUtils.hasText(this.properties.getReplicaSetName())) {
-			options.add("replicaSet=" + this.properties.getReplicaSetName());
+		if (StringUtils.hasText(replicaSetName)) {
+			options.add("replicaSet=" + replicaSetName);
 		}
-		if (this.properties.getUsername() != null && this.properties.getAuthenticationDatabase() != null) {
-			options.add("authSource=" + this.properties.getAuthenticationDatabase());
+		if (username != null && authenticationDatabase != null) {
+			options.add("authSource=" + authenticationDatabase);
 		}
 		return options;
 	}

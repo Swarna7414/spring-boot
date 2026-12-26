@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.context.config;
@@ -203,7 +192,7 @@ public class StandardConfigDataLocationResolver
 		for (PropertySourceLoader propertySourceLoader : this.propertySourceLoaders) {
 			for (String extension : propertySourceLoader.getFileExtensions()) {
 				StandardConfigDataReference reference = new StandardConfigDataReference(configDataLocation, directory,
-						directory + name, profile, extension, propertySourceLoader);
+						directory + name, profile, extension, propertySourceLoader, null);
 				if (!references.contains(reference)) {
 					references.addFirst(reference);
 				}
@@ -214,16 +203,19 @@ public class StandardConfigDataLocationResolver
 
 	private Set<StandardConfigDataReference> getReferencesForFile(ConfigDataLocation configDataLocation, String file,
 			@Nullable String profile) {
-		FileExtensionHint fileExtensionHint = FileExtensionHint.from(file);
-		if (fileExtensionHint.isPresent()) {
-			file = FileExtensionHint.removeFrom(file) + fileExtensionHint;
+		FileHint fileHint = FileHint.from(file);
+		file = FileHint.removeFrom(file);
+		boolean hasFileHintExtension = fileHint.getExtension() != null;
+		if (hasFileHintExtension) {
+			file = file + fileHint.getExtension();
 		}
 		for (PropertySourceLoader propertySourceLoader : this.propertySourceLoaders) {
 			String fileExtension = getLoadableFileExtension(propertySourceLoader, file);
 			if (fileExtension != null) {
 				String root = file.substring(0, file.length() - fileExtension.length() - 1);
 				StandardConfigDataReference reference = new StandardConfigDataReference(configDataLocation, null, root,
-						profile, (!fileExtensionHint.isPresent()) ? fileExtension : null, propertySourceLoader);
+						profile, (!hasFileHintExtension) ? fileExtension : null, propertySourceLoader,
+						fileHint.getEncodingAsCharset());
 				return Collections.singleton(reference);
 			}
 		}

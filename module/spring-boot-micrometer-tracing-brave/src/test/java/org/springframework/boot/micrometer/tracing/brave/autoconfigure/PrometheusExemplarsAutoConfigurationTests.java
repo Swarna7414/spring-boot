@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.tracing.brave.autoconfigure;
@@ -32,6 +21,7 @@ import io.prometheus.metrics.tracer.common.SpanContext;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.context.properties.source.InvalidConfigurationPropertyValueException;
 import org.springframework.boot.micrometer.metrics.autoconfigure.MetricsAutoConfiguration;
 import org.springframework.boot.micrometer.metrics.autoconfigure.export.prometheus.PrometheusMetricsExportAutoConfiguration;
 import org.springframework.boot.micrometer.observation.autoconfigure.ObservationAutoConfiguration;
@@ -148,6 +138,25 @@ class PrometheusExemplarsAutoConfigurationTests {
 		});
 	}
 
+	@Test
+	void shouldFailWhenIncludeIsAll() {
+		this.contextRunner.withUserConfiguration(TracingConfiguration.class)
+			.withPropertyValues("management.tracing.exemplars.include=all")
+			.run((context) -> assertThat(context).hasFailed()
+				.getFailure()
+				.rootCause()
+				.isInstanceOf(InvalidConfigurationPropertyValueException.class)
+				.hasMessageContaining(
+						"Property management.tracing.exemplars.include with value 'all' is invalid: Prometheus doesn't support including 'all' traces as exemplars."));
+	}
+
+	@Test
+	void shouldNotSupplySpanContextWhenIncludeIsNone() {
+		this.contextRunner.withUserConfiguration(TracingConfiguration.class)
+			.withPropertyValues("management.tracing.exemplars.include=none")
+			.run((context) -> assertThat(context).doesNotHaveBean(SpanContext.class));
+	}
+
 	@Configuration(proxyBeanMethods = false)
 	private static final class CustomConfiguration {
 
@@ -169,7 +178,7 @@ class PrometheusExemplarsAutoConfigurationTests {
 		@Bean
 		TracingAwareMeterObservationHandler<Observation.Context> tracingAwareMeterObservationHandler(
 				MeterRegistry meterRegistry, Tracer tracer) {
-			DefaultMeterObservationHandler delegate = new DefaultMeterObservationHandler(meterRegistry);
+			DefaultMeterObservationHandler delegate = DefaultMeterObservationHandler.builder(meterRegistry).build();
 			return new TracingAwareMeterObservationHandler<>(delegate, tracer);
 		}
 

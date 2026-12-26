@@ -1,44 +1,49 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.ldap.autoconfigure;
 
 import org.jspecify.annotations.Nullable;
 
-import org.springframework.core.env.Environment;
+import org.springframework.boot.ssl.SslBundle;
+import org.springframework.boot.ssl.SslBundles;
+import org.springframework.util.Assert;
+import org.springframework.util.ObjectUtils;
+import org.springframework.util.StringUtils;
 
 /**
  * Adapts {@link LdapProperties} to {@link LdapConnectionDetails}.
  *
  * @author Philipp Kessler
+ * @author Moritz Halbritter
  */
 class PropertiesLdapConnectionDetails implements LdapConnectionDetails {
 
+	private static final int DEFAULT_PORT = 389;
+
+	private static final int DEFAULT_SSL_PORT = 636;
+
 	private final LdapProperties properties;
 
-	private final Environment environment;
+	private final @Nullable SslBundles sslBundles;
 
-	PropertiesLdapConnectionDetails(LdapProperties properties, Environment environment) {
+	PropertiesLdapConnectionDetails(LdapProperties properties, @Nullable SslBundles sslBundles) {
 		this.properties = properties;
-		this.environment = environment;
+		this.sslBundles = sslBundles;
 	}
 
 	@Override
 	public String[] getUrls() {
-		return this.properties.determineUrls(this.environment);
+		String[] urls = this.properties.getUrls();
+		if (!ObjectUtils.isEmpty(urls)) {
+			return urls;
+		}
+		boolean useSsl = this.properties.getSsl().isEnabled();
+		String protocol = useSsl ? "ldaps" : "ldap";
+		int port = useSsl ? DEFAULT_SSL_PORT : DEFAULT_PORT;
+		return new String[] { protocol + "://localhost:" + port };
 	}
 
 	@Override
@@ -54,6 +59,19 @@ class PropertiesLdapConnectionDetails implements LdapConnectionDetails {
 	@Override
 	public @Nullable String getPassword() {
 		return this.properties.getPassword();
+	}
+
+	@Override
+	public @Nullable SslBundle getSslBundle() {
+		LdapProperties.Ssl ssl = this.properties.getSsl();
+		if (!ssl.isEnabled()) {
+			return null;
+		}
+		if (StringUtils.hasLength(ssl.getBundle())) {
+			Assert.notNull(this.sslBundles, "SSL bundle name has been set but no SSL bundles found in context");
+			return this.sslBundles.getBundle(ssl.getBundle());
+		}
+		return SslBundle.systemDefault();
 	}
 
 }

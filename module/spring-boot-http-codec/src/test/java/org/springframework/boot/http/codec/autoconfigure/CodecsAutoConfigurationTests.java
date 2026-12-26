@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.http.codec.autoconfigure;
@@ -20,12 +9,15 @@ import java.util.List;
 import java.util.Map;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.gson.Gson;
 import kotlinx.serialization.json.Json;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.http.codec.CodecCustomizer;
+import org.springframework.boot.http.codec.autoconfigure.CodecsAutoConfiguration.KotlinxSerializationJsonCodecConfiguration;
+import org.springframework.boot.kotlinx.serialization.json.autoconfigure.KotlinxSerializationJsonAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -150,12 +142,33 @@ class CodecsAutoConfigurationTests {
 	@Test
 	void kotlinSerializationUsesUnrestrictedPredicateWhenNoOtherJsonConverterIsAvailable() {
 		FilteredClassLoader classLoader = new FilteredClassLoader(JsonMapper.class.getPackage().getName(),
-				ObjectMapper.class.getPackage().getName());
+				ObjectMapper.class.getPackage().getName(), Gson.class.getPackage().getName());
 		this.contextRunner.withClassLoader(classLoader)
 			.withUserConfiguration(KotlinxJsonConfiguration.class)
 			.run((context) -> {
 				KotlinSerializationJsonEncoder encoder = findEncoder(context, KotlinSerializationJsonEncoder.class);
 				assertThat(encoder.canEncode(ResolvableType.forClass(Map.class), MediaType.APPLICATION_JSON)).isTrue();
+			});
+	}
+
+	@Test
+	void kotlinSerializationAppliesKotlinxJsonCodecCustomizer() {
+		this.contextRunner.withConfiguration(AutoConfigurations.of(KotlinxSerializationJsonAutoConfiguration.class))
+			.run((context) -> {
+				String kotlinJsonCodeCustomizerBeanName = "kotlinxJsonCodecCustomizer";
+				assertThat(context).hasSingleBean(KotlinxSerializationJsonCodecConfiguration.class)
+					.hasBean(kotlinJsonCodeCustomizerBeanName);
+				assertThat(context.getBean(kotlinJsonCodeCustomizerBeanName)).isInstanceOf(CodecCustomizer.class);
+			});
+	}
+
+	@Test
+	void userProvidedCustomizerCanOverrideKotlinxJsonCodecCustomizer() {
+		this.contextRunner.withUserConfiguration(KotlinxJsonConfiguration.class, CodecCustomizerConfiguration.class)
+			.run((context) -> {
+				List<CodecCustomizer> codecCustomizers = context.getBean(CodecCustomizers.class).codecCustomizers;
+				assertThat(codecCustomizers).hasSize(3);
+				assertThat(codecCustomizers.get(2)).isInstanceOf(TestCodecCustomizer.class);
 			});
 	}
 
@@ -168,7 +181,7 @@ class CodecsAutoConfigurationTests {
 			.filter((writer) -> writer instanceof EncoderHttpMessageWriter<?>)
 			.map((writer) -> (EncoderHttpMessageWriter<?>) writer)
 			.map(EncoderHttpMessageWriter::getEncoder)
-			.filter((encoder) -> encoderClass.isAssignableFrom(encoder.getClass()))
+			.filter(encoderClass::isInstance)
 			.findFirst()
 			.orElseThrow();
 	}

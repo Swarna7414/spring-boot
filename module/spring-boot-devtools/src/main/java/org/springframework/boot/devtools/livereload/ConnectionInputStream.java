@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.devtools.livereload;
@@ -31,6 +20,8 @@ class ConnectionInputStream extends FilterInputStream {
 
 	private static final int BUFFER_SIZE = 4096;
 
+	private static final int MAX_HEADER_SIZE = 8192;
+
 	ConnectionInputStream(InputStream in) {
 		super(in);
 	}
@@ -45,11 +36,16 @@ class ConnectionInputStream extends FilterInputStream {
 	String readHeader() throws IOException {
 		byte[] buffer = new byte[BUFFER_SIZE];
 		StringBuilder content = new StringBuilder(BUFFER_SIZE);
-		while (content.indexOf(HEADER_END) == -1) {
+		while (content.indexOf(HEADER_END) == -1 && content.length() < MAX_HEADER_SIZE) {
 			int amountRead = checkedRead(buffer, 0, BUFFER_SIZE);
 			content.append(new String(buffer, 0, amountRead));
 		}
-		return content.substring(0, content.indexOf(HEADER_END));
+
+		int endIndex = content.indexOf(HEADER_END);
+		if (endIndex == -1) {
+			throw new IOException("Malformed header");
+		}
+		return content.substring(0, endIndex);
 	}
 
 	/**

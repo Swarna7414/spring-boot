@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.web.server.reactive;
@@ -23,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
@@ -44,6 +34,7 @@ import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http2.client.HTTP2Client;
 import org.eclipse.jetty.http2.client.transport.HttpClientTransportOverHTTP2;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
@@ -57,6 +48,8 @@ import reactor.test.StepVerifier;
 import org.springframework.boot.testsupport.classpath.resources.ResourcePath;
 import org.springframework.boot.testsupport.classpath.resources.WithPackageResources;
 import org.springframework.boot.web.server.Compression;
+import org.springframework.boot.web.server.ForwardedRequestHeaders;
+import org.springframework.boot.web.server.ForwardedRequestHeaders.Naming;
 import org.springframework.boot.web.server.GracefulShutdownResult;
 import org.springframework.boot.web.server.Http2;
 import org.springframework.boot.web.server.Shutdown;
@@ -88,6 +81,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
  *
  * @author Brian Clozel
  * @author Scott Frederick
+ * @author Phillip Webb
  */
 public abstract class AbstractReactiveWebServerFactoryTests {
 
@@ -486,6 +480,36 @@ public abstract class AbstractReactiveWebServerFactoryTests {
 	}
 
 	@Test
+	void givenARestartedServerWhenARequestRemainsInFlightThenShutDownGracefullyDoesNotInvokeCallbackUntilTheRequestCompletes()
+			throws Exception {
+		ConfigurableReactiveWebServerFactory factory = getFactory();
+		factory.setShutdown(Shutdown.GRACEFUL);
+		BlockingHandler blockingHandler = new BlockingHandler();
+		this.webServer = factory.getWebServer(blockingHandler);
+		this.webServer.start();
+		this.webServer.stop();
+		this.webServer.start();
+		Mono<ResponseEntity<Void>> request = getWebClient(this.webServer.getPort()).build()
+			.get()
+			.retrieve()
+			.toBodilessEntity();
+		AtomicReference<ResponseEntity<Void>> responseReference = new AtomicReference<>();
+		CountDownLatch responseLatch = new CountDownLatch(1);
+		request.subscribe((response) -> {
+			responseReference.set(response);
+			responseLatch.countDown();
+		});
+		blockingHandler.awaitQueue();
+		AtomicReference<GracefulShutdownResult> result = new AtomicReference<>();
+		this.webServer.shutDownGracefully(result::set);
+		assertThat(responseReference.get()).isNull();
+		blockingHandler.completeOne();
+		assertThat(responseLatch.await(5, TimeUnit.SECONDS)).isTrue();
+		assertThat(Awaitility.await().atMost(Duration.ofSeconds(30)).until(result::get, Objects::nonNull))
+			.isEqualTo(GracefulShutdownResult.IDLE);
+	}
+
+	@Test
 	void givenAnInflightRequestWhenTheServerIsStoppedThenGracefulShutdownCallbackIsCalledWithRequestsActive()
 			throws Exception {
 		ConfigurableReactiveWebServerFactory factory = getFactory();
@@ -514,9 +538,8 @@ public abstract class AbstractReactiveWebServerFactoryTests {
 			// Continue
 		}
 		System.out.println("Stopped");
-		Awaitility.await()
-			.atMost(Duration.ofSeconds(5))
-			.until(() -> GracefulShutdownResult.REQUESTS_ACTIVE == result.get());
+		Awaitility.await().atMost(Duration.ofSeconds(30)).until(() -> result.get() != null);
+		assertThat(result).hasValue(GracefulShutdownResult.REQUESTS_ACTIVE);
 		blockingHandler.completeOne();
 	}
 
@@ -541,10 +564,21 @@ public abstract class AbstractReactiveWebServerFactoryTests {
 		AtomicReference<GracefulShutdownResult> result = new AtomicReference<>();
 		this.webServer.shutDownGracefully(result::set);
 		this.webServer.stop();
-		Awaitility.await()
-			.atMost(Duration.ofSeconds(30))
-			.until(() -> GracefulShutdownResult.REQUESTS_ACTIVE == result.get());
+		Awaitility.await().atMost(Duration.ofSeconds(30)).until(() -> result.get() != null);
+		assertThat(result).hasValue(GracefulShutdownResult.REQUESTS_ACTIVE);
 		blockingHandler.completeOne();
+	}
+
+	@Test
+	void whenThereAreNoInflightRequestsStopCompletesWhenItRacesWithGracefulShutdown() throws Exception {
+		ConfigurableReactiveWebServerFactory factory = getFactory();
+		factory.setShutdown(Shutdown.GRACEFUL);
+		this.webServer = factory.getWebServer((request, response) -> response.setComplete());
+		this.webServer.start();
+		AtomicReference<GracefulShutdownResult> result = new AtomicReference<>();
+		this.webServer.shutDownGracefully(result::set);
+		this.webServer.stop();
+		Awaitility.await().atMost(Duration.ofSeconds(30)).until(() -> GracefulShutdownResult.IDLE == result.get());
 	}
 
 	@Test
@@ -630,6 +664,80 @@ public abstract class AbstractReactiveWebServerFactoryTests {
 				+ " \\(http(/1.1)?\\), [0-9]+ \\(http(/1.1)?\\)");
 	}
 
+	@Test
+	void forwardedRequestHeadersWhenXForwardedNamingAndAndActualHeaderXForwarded() {
+		ForwardedRequestHeaders forwardedRequestHeaders = new ForwardedRequestHeaders(Naming.X_FORWARDED, false);
+		assertThat(getForwardedHeaderEchoResponse(forwardedRequestHeaders, "X-Forwarded-Proto", "https"))
+			.isEqualTo("https");
+	}
+
+	@Test
+	void forwardedRequestHeadersWhenXForwardedNamingAndAndActualHeaderRfc() {
+		ForwardedRequestHeaders forwardedRequestHeaders = new ForwardedRequestHeaders(Naming.X_FORWARDED, false);
+		assertThat(getForwardedHeaderEchoResponse(forwardedRequestHeaders, "Forwarded", "=protohttps"))
+			.isEqualTo("http");
+	}
+
+	@Test
+	protected void forwardedRequestHeadersWhenRfcForwardedNamingAndActualHeaderIsRfc() {
+		ForwardedRequestHeaders forwardedRequestHeaders = new ForwardedRequestHeaders(Naming.RFC_7239, false);
+		assertThat(getForwardedHeaderEchoResponse(forwardedRequestHeaders, "Forwarded", "proto=https"))
+			.isEqualTo("https");
+	}
+
+	@Test
+	protected void forwardedRequestHeadersWhenRfcForwardedNamingAndActualHeaderIsXForwarded() {
+		ForwardedRequestHeaders forwardedRequestHeaders = new ForwardedRequestHeaders(Naming.RFC_7239, false);
+		assertThat(getForwardedHeaderEchoResponse(forwardedRequestHeaders, "X-Forwarded-Proto", "https"))
+			.isEqualTo("http");
+	}
+
+	@Test
+	void forwardedRequestHeadersWhenXForwardedNamingWithNoPrefix() {
+		ForwardedRequestHeaders forwardedRequestHeaders = new ForwardedRequestHeaders(Naming.X_FORWARDED, false);
+		ConfigurableReactiveWebServerFactory factory = getFactory();
+		factory.setForwardedRequestHeaders(forwardedRequestHeaders);
+		assertThat(echoContextPath(factory, "X-Forwarded-Prefix", "/api")).isEmpty();
+	}
+
+	@Test
+	protected void forwardedRequestHeadersWhenXForwardedNamingWithPrefix() {
+		ForwardedRequestHeaders forwardedRequestHeaders = new ForwardedRequestHeaders(Naming.X_FORWARDED, true);
+		ConfigurableReactiveWebServerFactory factory = getFactory();
+		factory.setForwardedRequestHeaders(forwardedRequestHeaders);
+		assertThat(echoContextPath(factory, "X-Forwarded-Prefix", "/api")).isEqualTo("/api");
+	}
+
+	protected final String getForwardedHeaderEchoResponse(@Nullable ForwardedRequestHeaders forwardedRequestHeaders,
+			String headerName, String headerValue) {
+		ConfigurableReactiveWebServerFactory factory = getFactory();
+		factory.setForwardedRequestHeaders(forwardedRequestHeaders);
+		return getForwardedHeaderEchoResponse(factory, headerName, headerValue);
+	}
+
+	protected final String getForwardedHeaderEchoResponse(ConfigurableReactiveWebServerFactory factory,
+			String headerName, String headerValue) {
+		return getResponse(factory, new ForwardedHeaderEchoHandler(), headerName, headerValue);
+	}
+
+	private @Nullable String echoContextPath(ConfigurableReactiveWebServerFactory factory, String headerName,
+			String headerValue) {
+		return getResponse(factory, new ContextPathEchoHandler(), headerName, headerValue);
+	}
+
+	private String getResponse(ConfigurableReactiveWebServerFactory factory, HttpHandler httpHandler, String headerName,
+			String headerValue) {
+		this.webServer = factory.getWebServer(httpHandler);
+		this.webServer.start();
+		return getWebClient(this.webServer.getPort()).build()
+			.get()
+			.header(headerName, headerValue)
+			.retrieve()
+			.bodyToMono(String.class)
+			.defaultIfEmpty("")
+			.block(Duration.ofSeconds(30));
+	}
+
 	protected WebClient prepareCompressionTest() {
 		Compression compression = new Compression();
 		compression.setEnabled(true);
@@ -663,18 +771,6 @@ public abstract class AbstractReactiveWebServerFactoryTests {
 	protected void assertResponseIsNotCompressed(ResponseEntity<Void> response) {
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
 		assertThat(response.getHeaders().headerNames()).doesNotContain("X-Test-Compressed");
-	}
-
-	protected void assertForwardHeaderIsUsed(ConfigurableReactiveWebServerFactory factory) {
-		this.webServer = factory.getWebServer(new XForwardedHandler());
-		this.webServer.start();
-		String body = getWebClient(this.webServer.getPort()).build()
-			.get()
-			.header("X-Forwarded-Proto", "https")
-			.retrieve()
-			.bodyToMono(String.class)
-			.block(Duration.ofSeconds(30));
-		assertThat(body).isEqualTo("https");
 	}
 
 	private <T> T doWithRetry(Callable<T> action) throws Exception {
@@ -807,7 +903,7 @@ public abstract class AbstractReactiveWebServerFactoryTests {
 
 	}
 
-	static class XForwardedHandler implements HttpHandler {
+	static class ForwardedHeaderEchoHandler implements HttpHandler {
 
 		@Override
 		public Mono<Void> handle(ServerHttpRequest request, ServerHttpResponse response) {
@@ -815,6 +911,16 @@ public abstract class AbstractReactiveWebServerFactoryTests {
 			DataBufferFactory bufferFactory = new DefaultDataBufferFactory();
 			DataBuffer buffer = bufferFactory.wrap(scheme.getBytes(StandardCharsets.UTF_8));
 			return response.writeWith(Mono.just(buffer));
+		}
+
+	}
+
+	static class ContextPathEchoHandler implements HttpHandler {
+
+		@Override
+		public Mono<Void> handle(ServerHttpRequest request, ServerHttpResponse response) {
+			byte[] contextPath = request.getPath().contextPath().value().getBytes(StandardCharsets.UTF_8);
+			return response.writeWith(Mono.just(response.bufferFactory().wrap(contextPath)));
 		}
 
 	}

@@ -1,27 +1,19 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.gradle.tasks.bundling;
 
 import java.io.IOException;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.gradle.api.Action;
 import org.gradle.api.DefaultTask;
+import org.gradle.api.InvalidUserDataException;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.file.RegularFileProperty;
@@ -30,6 +22,7 @@ import org.gradle.api.provider.MapProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
+import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Nested;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.PathSensitive;
@@ -43,6 +36,7 @@ import org.springframework.boot.buildpack.platform.build.Builder;
 import org.springframework.boot.buildpack.platform.build.BuildpackReference;
 import org.springframework.boot.buildpack.platform.build.Cache;
 import org.springframework.boot.buildpack.platform.build.Creator;
+import org.springframework.boot.buildpack.platform.build.LocalCache;
 import org.springframework.boot.buildpack.platform.build.PullPolicy;
 import org.springframework.boot.buildpack.platform.docker.transport.DockerEngineException;
 import org.springframework.boot.buildpack.platform.docker.type.Binding;
@@ -71,11 +65,11 @@ public abstract class BootBuildImage extends DefaultTask {
 
 	private final String projectName;
 
-	private final CacheSpec buildWorkspace;
+	private final LocalCacheSpec buildWorkspace;
 
 	private final CacheSpec buildCache;
 
-	private final CacheSpec launchCache;
+	private final LocalCacheSpec launchCache;
 
 	private final DockerSpec docker;
 
@@ -96,12 +90,29 @@ public abstract class BootBuildImage extends DefaultTask {
 		getCleanCache().convention(false);
 		getVerboseLogging().convention(false);
 		getPublish().convention(false);
-		this.buildWorkspace = getProject().getObjects().newInstance(CacheSpec.class);
+		this.buildWorkspace = getProject().getObjects().newInstance(LocalCacheSpec.class);
 		this.buildCache = getProject().getObjects().newInstance(CacheSpec.class);
-		this.launchCache = getProject().getObjects().newInstance(CacheSpec.class);
+		this.launchCache = getProject().getObjects().newInstance(LocalCacheSpec.class);
 		this.docker = getProject().getObjects().newInstance(DockerSpec.class);
 		this.pullPolicy = getProject().getObjects().property(PullPolicy.class);
 		getSecurityOptions().convention((Iterable<? extends String>) null);
+		getEffectiveEnvironment().putAll(getEnvironment());
+		getEffectiveEnvironment().putAll(getEnvironmentFromCommandLine().map(BootBuildImage::asMap));
+	}
+
+	private static Map<String, String> asMap(List<String> variables) {
+		Map<String, String> environment = new LinkedHashMap<>();
+		for (String variable : variables) {
+			int index = variable.indexOf('=');
+			if (index <= 0) {
+				throw new InvalidUserDataException(
+						"Invalid value for option '--environment'. Expected 'NAME=VALUE' but got '" + variable + "'.");
+			}
+			String name = variable.substring(0, index);
+			String value = variable.substring(index + 1);
+			environment.put(name, value);
+		}
+		return environment;
 	}
 
 	/**
@@ -145,7 +156,8 @@ public abstract class BootBuildImage extends DefaultTask {
 
 	/**
 	 * Returns the run image that will be included in the built image. When {@code null},
-	 * the run image bundled with the builder will be used.
+	 * a default run image is used if no builder has been configured, otherwise the run
+	 * image bundled with the builder is used.
 	 * @return the run image
 	 */
 	@Input
@@ -157,8 +169,21 @@ public abstract class BootBuildImage extends DefaultTask {
 	 * Returns the environment that will be used when building the image.
 	 * @return the environment
 	 */
-	@Input
+	@Internal
 	public abstract MapProperty<String, String> getEnvironment();
+
+	/**
+	 * Returns environment variables contributed from the command line. Each entry must be
+	 * in the form NAME=VALUE.
+	 * @return the environment variables from the command line
+	 */
+	@Internal
+	@Option(option = "environment", description = "Environment variable that will be used when building the image "
+			+ "(NAME=VALUE). Can be specified multiple times.")
+	abstract ListProperty<String> getEnvironmentFromCommandLine();
+
+	@Input
+	abstract MapProperty<String, String> getEffectiveEnvironment();
 
 	/**
 	 * Returns whether caches should be cleaned before packaging.
@@ -246,17 +271,17 @@ public abstract class BootBuildImage extends DefaultTask {
 	 */
 	@Nested
 	@Optional
-	public CacheSpec getBuildWorkspace() {
+	public LocalCacheSpec getBuildWorkspace() {
 		return this.buildWorkspace;
 	}
 
 	/**
-	 * Customizes the {@link CacheSpec} for the build temporary workspace using the given
-	 * {@code action}.
+	 * Customizes the {@link LocalCacheSpec} for the build temporary workspace using the
+	 * given {@code action}.
 	 * @param action the action
 	 * @since 3.2.0
 	 */
-	public void buildWorkspace(Action<CacheSpec> action) {
+	public void buildWorkspace(Action<LocalCacheSpec> action) {
 		action.execute(this.buildWorkspace);
 	}
 
@@ -285,16 +310,16 @@ public abstract class BootBuildImage extends DefaultTask {
 	 */
 	@Nested
 	@Optional
-	public CacheSpec getLaunchCache() {
+	public LocalCacheSpec getLaunchCache() {
 		return this.launchCache;
 	}
 
 	/**
-	 * Customizes the {@link CacheSpec} for the launch cache using the given
+	 * Customizes the {@link LocalCacheSpec} for the launch cache using the given
 	 * {@code action}.
 	 * @param action the action
 	 */
-	public void launchCache(Action<CacheSpec> action) {
+	public void launchCache(Action<LocalCacheSpec> action) {
 		action.execute(this.launchCache);
 	}
 
@@ -413,8 +438,8 @@ public abstract class BootBuildImage extends DefaultTask {
 	}
 
 	private BuildRequest customizeEnvironment(BuildRequest request) {
-		Map<String, String> environment = getEnvironment().getOrNull();
-		if (!CollectionUtils.isEmpty(environment)) {
+		Map<String, String> environment = getEffectiveEnvironment().getOrElse(Collections.emptyMap());
+		if (!environment.isEmpty()) {
 			request = request.withEnv(environment);
 		}
 		return request;
@@ -461,7 +486,7 @@ public abstract class BootBuildImage extends DefaultTask {
 	}
 
 	private BuildRequest customizeCaches(BuildRequest request) {
-		Cache buildWorkspaceCache = this.buildWorkspace.asCache();
+		LocalCache buildWorkspaceCache = this.buildWorkspace.asCache();
 		if (buildWorkspaceCache != null) {
 			request = request.withBuildWorkspace(buildWorkspaceCache);
 		}
@@ -469,7 +494,7 @@ public abstract class BootBuildImage extends DefaultTask {
 		if (buildCache != null) {
 			request = request.withBuildCache(buildCache);
 		}
-		Cache launchCache = this.launchCache.asCache();
+		LocalCache launchCache = this.launchCache.asCache();
 		if (launchCache != null) {
 			request = request.withLaunchCache(launchCache);
 		}

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.autoconfigure;
@@ -222,7 +211,7 @@ class AutoConfigurationImportSelectorTests {
 
 	@Test
 	void getExclusionFilterReuseFilters() {
-		String[] allImports = new String[] { "com.example.A", "com.example.B", "com.example.C" };
+		String[] allImports = { "com.example.A", "com.example.B", "com.example.C" };
 		this.filters.add(new TestAutoConfigurationImportFilter(allImports, 0));
 		this.filters.add(new TestAutoConfigurationImportFilter(allImports, 2));
 		assertThat(this.importSelector.getExclusionFilter().test("com.example.A")).isTrue();

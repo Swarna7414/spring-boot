@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.jackson2;
@@ -50,7 +39,7 @@ import static org.mockito.Mockito.mock;
  * @author Phillip Webb
  * @author Vladimir Tsanev
  * @author Paul Aly
- * @deprecated since 4.0.0 for removal in 4.2.0 in favor of Jackson 3
+ * @deprecated since 4.0.0 for removal in 4.3.0 in favor of Jackson 3
  */
 @Deprecated(since = "4.0.0", forRemoval = true)
 @SuppressWarnings("removal")
@@ -58,6 +47,7 @@ class JsonComponentModuleTests {
 
 	private @Nullable AnnotationConfigApplicationContext context;
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@AfterEach
 	void closeContext() {
 		if (this.context != null) {
@@ -65,6 +55,7 @@ class JsonComponentModuleTests {
 		}
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@Test
 	void moduleShouldRegisterSerializers() throws Exception {
 		load(OnlySerializer.class);
@@ -72,6 +63,7 @@ class JsonComponentModuleTests {
 		assertSerialize(module);
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@Test
 	void moduleShouldRegisterDeserializers() throws Exception {
 		load(OnlyDeserializer.class);
@@ -79,6 +71,7 @@ class JsonComponentModuleTests {
 		assertDeserialize(module);
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@Test
 	void moduleShouldRegisterInnerClasses() throws Exception {
 		load(NameAndAgeJsonComponent.class);
@@ -87,6 +80,7 @@ class JsonComponentModuleTests {
 		assertDeserialize(module);
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@Test
 	void moduleShouldAllowInnerAbstractClasses() throws Exception {
 		AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(JsonComponentModule.class,
@@ -96,6 +90,7 @@ class JsonComponentModuleTests {
 		context.close();
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@Test
 	void moduleShouldRegisterKeySerializers() throws Exception {
 		load(OnlyKeySerializer.class);
@@ -103,6 +98,7 @@ class JsonComponentModuleTests {
 		assertKeySerialize(module);
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@Test
 	void moduleShouldRegisterKeyDeserializers() throws Exception {
 		load(OnlyKeyDeserializer.class);
@@ -110,6 +106,7 @@ class JsonComponentModuleTests {
 		assertKeyDeserialize(module);
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@Test
 	void moduleShouldRegisterInnerClassesForKeyHandlers() throws Exception {
 		load(NameAndAgeJsonKeyComponent.class);
@@ -118,6 +115,7 @@ class JsonComponentModuleTests {
 		assertKeyDeserialize(module);
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@Test
 	void moduleShouldRegisterOnlyForSpecifiedClasses() throws Exception {
 		load(NameAndCareerJsonComponent.class);
@@ -127,6 +125,7 @@ class JsonComponentModuleTests {
 		assertDeserializeForSpecifiedClasses(module);
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@Test
 	void aotContributionRegistersReflectionHintsForSuitableInnerClasses() {
 		load(ComponentWithInnerAbstractClass.class);
@@ -214,39 +213,47 @@ class JsonComponentModuleTests {
 		return context;
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@JsonComponent
 	static class OnlySerializer extends NameAndAgeJsonComponent.Serializer {
 
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@JsonComponent
 	static class OnlyDeserializer extends NameAndAgeJsonComponent.Deserializer {
 
 	}
 
+	@Deprecated(since = "4.0.0", forRemoval = true)
 	@JsonComponent
 	static class ComponentWithInnerAbstractClass {
 
+		@Deprecated(since = "4.0.0", forRemoval = true)
 		abstract static class AbstractSerializer extends NameAndAgeJsonComponent.Serializer {
 
 		}
 
+		@Deprecated(since = "4.0.0", forRemoval = true)
 		static class ConcreteSerializer extends AbstractSerializer {
 
 		}
 
+		@Deprecated(since = "4.0.0", forRemoval = true)
 		static class NotSuitable {
 
 		}
 
 	}
 
-	@JsonComponent(scope = JsonComponent.Scope.KEYS)
+	@Deprecated(since = "4.0.0", forRemoval = true)
+	@JsonComponent(scope = org.springframework.boot.jackson2.JsonComponent.Scope.KEYS)
 	static class OnlyKeySerializer extends NameAndAgeJsonKeyComponent.Serializer {
 
 	}
 
-	@JsonComponent(scope = JsonComponent.Scope.KEYS, type = NameAndAge.class)
+	@Deprecated(since = "4.0.0", forRemoval = true)
+	@JsonComponent(scope = org.springframework.boot.jackson2.JsonComponent.Scope.KEYS, type = NameAndAge.class)
 	static class OnlyKeyDeserializer extends NameAndAgeJsonKeyComponent.Deserializer {
 
 	}

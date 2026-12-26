@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.micrometer.metrics.autoconfigure.export.otlp;
@@ -21,6 +10,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import io.micrometer.registry.otlp.AggregationTemporality;
+import io.micrometer.registry.otlp.CompressionMode;
 import io.micrometer.registry.otlp.HistogramFlavor;
 import org.jspecify.annotations.Nullable;
 
@@ -50,6 +40,11 @@ public class OtlpMetricsProperties extends StepRegistryProperties {
 	private AggregationTemporality aggregationTemporality = AggregationTemporality.CUMULATIVE;
 
 	/**
+	 * Compression mode to use when exporting metrics.
+	 */
+	private @Nullable CompressionMode compressionMode;
+
+	/**
 	 * Headers for the exported metrics.
 	 */
 	private @Nullable Map<String, String> headers;
@@ -58,6 +53,11 @@ public class OtlpMetricsProperties extends StepRegistryProperties {
 	 * Default histogram type when histogram publishing is enabled.
 	 */
 	private HistogramFlavor histogramFlavor = HistogramFlavor.EXPLICIT_BUCKET_HISTOGRAM;
+
+	/**
+	 * Whether to publish a separate gauge for the max value of histogram-based meters.
+	 */
+	private @Nullable Boolean publishMaxGaugeForHistograms;
 
 	/**
 	 * Max scale to use for exponential histograms, if configured.
@@ -80,6 +80,8 @@ public class OtlpMetricsProperties extends StepRegistryProperties {
 	 */
 	private final Map<String, Meter> meter = new LinkedHashMap<>();
 
+	private final Ssl ssl = new Ssl();
+
 	public @Nullable String getUrl() {
 		return this.url;
 	}
@@ -96,6 +98,14 @@ public class OtlpMetricsProperties extends StepRegistryProperties {
 		this.aggregationTemporality = aggregationTemporality;
 	}
 
+	public @Nullable CompressionMode getCompressionMode() {
+		return this.compressionMode;
+	}
+
+	public void setCompressionMode(@Nullable CompressionMode compressionMode) {
+		this.compressionMode = compressionMode;
+	}
+
 	public @Nullable Map<String, String> getHeaders() {
 		return this.headers;
 	}
@@ -110,6 +120,14 @@ public class OtlpMetricsProperties extends StepRegistryProperties {
 
 	public void setHistogramFlavor(HistogramFlavor histogramFlavor) {
 		this.histogramFlavor = histogramFlavor;
+	}
+
+	public @Nullable Boolean getPublishMaxGaugeForHistograms() {
+		return this.publishMaxGaugeForHistograms;
+	}
+
+	public void setPublishMaxGaugeForHistograms(@Nullable Boolean publishMaxGaugeForHistograms) {
+		this.publishMaxGaugeForHistograms = publishMaxGaugeForHistograms;
 	}
 
 	public int getMaxScale() {
@@ -138,6 +156,27 @@ public class OtlpMetricsProperties extends StepRegistryProperties {
 
 	public Map<String, Meter> getMeter() {
 		return this.meter;
+	}
+
+	public Ssl getSsl() {
+		return this.ssl;
+	}
+
+	public static class Ssl {
+
+		/**
+		 * SSL bundle name.
+		 */
+		private @Nullable String bundle;
+
+		public @Nullable String getBundle() {
+			return this.bundle;
+		}
+
+		public void setBundle(@Nullable String bundle) {
+			this.bundle = bundle;
+		}
+
 	}
 
 	/**

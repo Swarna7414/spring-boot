@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.info;
@@ -104,9 +93,12 @@ public class SslInfo {
 
 		private final List<CertificateChainInfo> certificateChains;
 
+		private final List<CertificateChainInfo> trustStoreCertificateChains;
+
 		private BundleInfo(String name, SslBundle sslBundle) {
 			this.name = name;
 			this.certificateChains = extractCertificateChains(sslBundle.getStores().getKeyStore());
+			this.trustStoreCertificateChains = extractCertificateChains(sslBundle.getStores().getTrustStore());
 		}
 
 		private List<CertificateChainInfo> extractCertificateChains(@Nullable KeyStore keyStore) {
@@ -132,6 +124,10 @@ public class SslInfo {
 			return this.certificateChains;
 		}
 
+		public List<CertificateChainInfo> getTrustStoreCertificateChains() {
+			return this.trustStoreCertificateChains;
+		}
+
 	}
 
 	/**
@@ -150,13 +146,32 @@ public class SslInfo {
 
 		private List<CertificateInfo> extractCertificates(KeyStore keyStore, String alias) {
 			try {
-				Certificate[] certificates = keyStore.getCertificateChain(alias);
-				return (!ObjectUtils.isEmpty(certificates))
-						? Arrays.stream(certificates).map(CertificateInfo::new).toList() : Collections.emptyList();
+				List<CertificateInfo> certificates = readCertificateChain(keyStore, alias);
+				if (certificates != null) {
+					return certificates;
+				}
+				List<CertificateInfo> certificate = readCertificate(keyStore, alias);
+				if (certificate != null) {
+					return certificate;
+				}
+				return Collections.emptyList();
 			}
 			catch (KeyStoreException ex) {
 				return Collections.emptyList();
 			}
+		}
+
+		private @Nullable List<CertificateInfo> readCertificate(KeyStore keyStore, String alias)
+				throws KeyStoreException {
+			Certificate certificate = keyStore.getCertificate(alias);
+			return (certificate != null) ? List.of(new CertificateInfo(certificate)) : null;
+		}
+
+		private @Nullable List<CertificateInfo> readCertificateChain(KeyStore keyStore, String alias)
+				throws KeyStoreException {
+			Certificate[] certificates = keyStore.getCertificateChain(alias);
+			return ObjectUtils.isEmpty(certificates) ? null
+					: Arrays.stream(certificates).map(CertificateInfo::new).toList();
 		}
 
 		public String getAlias() {

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.testsupport.gradle.testkit;
@@ -172,6 +161,7 @@ public class GradleBuild {
 	public GradleRunner prepareRunner(String... arguments) throws IOException {
 		this.scriptProperties.put("bootVersion", getBootVersion());
 		this.scriptProperties.put("dependencyManagementPluginVersion", getDependencyManagementPluginVersion());
+		this.scriptProperties.put("offlineMavenRepository", getOfflineMavenRepositoryConfiguration());
 		copyTransformedScript(this.script, new File(this.projectDir, "build" + this.dsl.getExtension()));
 		if (this.settings != null) {
 			copyTransformedScript(this.settings, new File(this.projectDir, "settings.gradle"));
@@ -201,6 +191,13 @@ public class GradleBuild {
 		return gradleRunner.withArguments(allArguments);
 	}
 
+	private String getOfflineMavenRepositoryConfiguration() {
+		if (this.dsl == Dsl.GROOVY) {
+			return "maven { url = \"" + new File("build/offline-maven-repository").getAbsoluteFile().toURI() + "\" }";
+		}
+		return "maven { url = uri(\"" + new File("build/offline-maven-repository").getAbsoluteFile().toURI() + "\") }";
+	}
+
 	private void copyTransformedScript(String script, File destination) throws IOException {
 		String scriptContent = FileCopyUtils.copyToString(new FileReader(script));
 		for (Entry<String, String> property : this.scriptProperties.entrySet()) {
@@ -210,10 +207,22 @@ public class GradleBuild {
 	}
 
 	private File getTestKitDir() {
-		File build = this.buildOutput.getRootLocation();
-		File testKitRoot = new File(build, "gradle-test-kit");
 		String gradleVersion = (this.gradleVersion != null) ? this.gradleVersion : "default";
+		File testKitRoot = getTestKitRoot(gradleVersion);
 		return new File(testKitRoot, gradleVersion).getAbsoluteFile();
+	}
+
+	private File getTestKitRoot(String gradleVersion) {
+		File build = this.buildOutput.getRootLocation();
+		int length = build.getAbsolutePath().length() + gradleVersion.length();
+		if (isWindows() && length >= 85) {
+			return new File(System.getProperty("java.io.tmpdir"), "gradle-test-kit");
+		}
+		return new File(build, "gradle-test-kit");
+	}
+
+	private boolean isWindows() {
+		return File.separatorChar == '\\';
 	}
 
 	public File getProjectDir() {

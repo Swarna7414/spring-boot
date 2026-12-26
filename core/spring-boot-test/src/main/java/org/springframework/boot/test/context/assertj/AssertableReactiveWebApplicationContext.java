@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.test.context.assertj;
@@ -33,8 +22,8 @@ import org.springframework.boot.web.context.reactive.ReactiveWebApplicationConte
  * @see ReactiveWebApplicationContext
  * @see ReactiveWebApplicationContext
  */
-public interface AssertableReactiveWebApplicationContext
-		extends ApplicationContextAssertProvider<ConfigurableReactiveWebApplicationContext>,
+public interface AssertableReactiveWebApplicationContext extends
+		ApplicationContextAssertProvider<AssertableReactiveWebApplicationContext, ConfigurableReactiveWebApplicationContext>,
 		ConfigurableReactiveWebApplicationContext {
 
 	/**
@@ -43,7 +32,7 @@ public interface AssertableReactiveWebApplicationContext
 	 * @param contextSupplier a supplier that will either return a fully configured
 	 * {@link ConfigurableReactiveWebApplicationContext} or throw an exception if the
 	 * context fails to start.
-	 * @return a {@link AssertableReactiveWebApplicationContext} instance
+	 * @return an {@link AssertableReactiveWebApplicationContext} instance
 	 */
 	static AssertableReactiveWebApplicationContext get(
 			Supplier<? extends ConfigurableReactiveWebApplicationContext> contextSupplier) {
@@ -59,7 +48,7 @@ public interface AssertableReactiveWebApplicationContext
 	 * context fails to start.
 	 * @param additionalContextInterfaces and additional context interfaces to add to the
 	 * proxy
-	 * @return a {@link AssertableReactiveWebApplicationContext} instance
+	 * @return an {@link AssertableReactiveWebApplicationContext} instance
 	 * @since 3.4.0
 	 */
 	static AssertableReactiveWebApplicationContext get(

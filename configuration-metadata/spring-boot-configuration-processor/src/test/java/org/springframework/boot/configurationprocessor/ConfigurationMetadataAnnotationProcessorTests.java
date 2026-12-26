@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.configurationprocessor;
@@ -33,7 +22,9 @@ import org.springframework.boot.configurationprocessor.test.CompiledMetadataRead
 import org.springframework.boot.configurationprocessor.test.TestConfigurationMetadataAnnotationProcessor;
 import org.springframework.boot.configurationsample.deprecation.Dbcp2Configuration;
 import org.springframework.boot.configurationsample.method.NestedPropertiesMethod;
+import org.springframework.boot.configurationsample.method.NestedPropertiesMethodImmutable;
 import org.springframework.boot.configurationsample.record.ExampleRecord;
+import org.springframework.boot.configurationsample.record.NestedPropertiesOnMethodRecord;
 import org.springframework.boot.configurationsample.record.NestedPropertiesRecord;
 import org.springframework.boot.configurationsample.record.RecordWithGetter;
 import org.springframework.boot.configurationsample.recursive.RecursiveProperties;
@@ -234,6 +225,9 @@ class ConfigurationMetadataAnnotationProcessorTests extends AbstractMetadataGene
 			.fromSource(DescriptionProperties.class)
 			.withDescription(
 					"This is a lengthy description that spans across multiple lines to showcase that the line separators are cleaned automatically."));
+		assertThat(metadata).has(Metadata.withProperty("description.multi-line-whitespace", String.class)
+			.fromSource(DescriptionProperties.class)
+			.withDescription("This is an example of a description with unusual whitespace after a new line."));
 	}
 
 	@Test
@@ -427,6 +421,13 @@ class ConfigurationMetadataAnnotationProcessorTests extends AbstractMetadataGene
 	}
 
 	@Test
+	void nestedClassMethodImmutable() {
+		ConfigurationMetadata metadata = compile(NestedPropertiesMethodImmutable.class);
+		assertThat(metadata).has(Metadata.withGroup("immutable-nested.nested"));
+		assertThat(metadata).has(Metadata.withProperty("immutable-nested.nested.my-nested-property"));
+	}
+
+	@Test
 	void nestedClassChildProperties() {
 		ConfigurationMetadata metadata = compile(ClassWithNestedProperties.class);
 		assertThat(metadata)
@@ -582,6 +583,15 @@ class ConfigurationMetadataAnnotationProcessorTests extends AbstractMetadataGene
 	@Test
 	void recordNested() {
 		ConfigurationMetadata metadata = compile(NestedPropertiesRecord.class);
+		assertThat(metadata).has(Metadata.withGroup("record-nested.nested"));
+		assertThat(metadata).has(Metadata.withProperty("record-nested.nested.my-nested-property"));
+		assertThat(metadata).has(Metadata.withGroup("record-nested.inner.nested"));
+		assertThat(metadata).has(Metadata.withProperty("record-nested.inner.nested.my-nested-property"));
+	}
+
+	@Test
+	void recordNestedMethod() {
+		ConfigurationMetadata metadata = compile(NestedPropertiesOnMethodRecord.class);
 		assertThat(metadata).has(Metadata.withGroup("record-nested.nested"));
 		assertThat(metadata).has(Metadata.withProperty("record-nested.nested.my-nested-property"));
 		assertThat(metadata).has(Metadata.withGroup("record-nested.inner.nested"));

@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.tomcat.autoconfigure.servlet;
@@ -35,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Tests for {@link TomcatServletWebServerFactoryCustomizer}.
  *
  * @author Phillip Webb
+ * @author Tiziano Basile
  */
 class TomcatServletWebServerFactoryCustomizerTests {
 
@@ -53,12 +43,27 @@ class TomcatServletWebServerFactoryCustomizerTests {
 
 	@Test
 	void customTldSkip() {
+		bind("server.tomcat.servlet.additional-tld-skip-patterns=foo.jar,bar.jar");
+		testCustomTldSkip("foo.jar", "bar.jar");
+	}
+
+	@Test
+	@Deprecated(since = "4.2.0", forRemoval = true)
+	void customTldSkipUsingDeprecatedProperty() {
 		bind("server.tomcat.additional-tld-skip-patterns=foo.jar,bar.jar");
 		testCustomTldSkip("foo.jar", "bar.jar");
 	}
 
 	@Test
 	void customTldSkipAsList() {
+		bind("server.tomcat.servlet.additional-tld-skip-patterns[0]=biz.jar",
+				"server.tomcat.servlet.additional-tld-skip-patterns[1]=bah.jar");
+		testCustomTldSkip("biz.jar", "bah.jar");
+	}
+
+	@Test
+	@Deprecated(since = "4.2.0", forRemoval = true)
+	void customTldSkipAsListUsingDeprecatedProperty() {
 		bind("server.tomcat.additional-tld-skip-patterns[0]=biz.jar",
 				"server.tomcat.additional-tld-skip-patterns[1]=bah.jar");
 		testCustomTldSkip("biz.jar", "bah.jar");
@@ -72,20 +77,48 @@ class TomcatServletWebServerFactoryCustomizerTests {
 
 	@Test
 	void redirectContextRootCanBeConfigured() {
-		bind("server.tomcat.redirect-context-root=false");
-		assertThat(this.tomcatProperties.getRedirectContextRoot()).isFalse();
+		bind("server.tomcat.servlet.redirect-context-root=false");
+		assertThat(this.tomcatProperties.getServlet().isRedirectContextRoot()).isFalse();
 		TomcatWebServer server = customizeAndGetServer();
 		Context context = (Context) server.getTomcat().getHost().findChildren()[0];
 		assertThat(context.getMapperContextRootRedirectEnabled()).isFalse();
 	}
 
 	@Test
-	void useRelativeRedirectsCanBeConfigured() {
-		bind("server.tomcat.use-relative-redirects=true");
-		assertThat(this.tomcatProperties.isUseRelativeRedirects()).isTrue();
+	@Deprecated(since = "4.2.0", forRemoval = true)
+	void redirectContextRootCanBeConfiguredUsingDeprecatedProperty() {
+		bind("server.tomcat.redirect-context-root=false");
+		assertThat(this.tomcatProperties.getServlet().isRedirectContextRoot()).isFalse();
+		TomcatWebServer server = customizeAndGetServer();
+		Context context = (Context) server.getTomcat().getHost().findChildren()[0];
+		assertThat(context.getMapperContextRootRedirectEnabled()).isFalse();
+	}
+
+	@Test
+	void useRelativeRedirectsDefaultsToTrue() {
+		assertThat(this.tomcatProperties.getServlet().isUseRelativeRedirects()).isTrue();
 		TomcatWebServer server = customizeAndGetServer();
 		Context context = (Context) server.getTomcat().getHost().findChildren()[0];
 		assertThat(context.getUseRelativeRedirects()).isTrue();
+	}
+
+	@Test
+	void useRelativeRedirectsCanBeDisabled() {
+		bind("server.tomcat.servlet.use-relative-redirects=false");
+		assertThat(this.tomcatProperties.getServlet().isUseRelativeRedirects()).isFalse();
+		TomcatWebServer server = customizeAndGetServer();
+		Context context = (Context) server.getTomcat().getHost().findChildren()[0];
+		assertThat(context.getUseRelativeRedirects()).isFalse();
+	}
+
+	@Test
+	@Deprecated(since = "4.2.0", forRemoval = true)
+	void useRelativeRedirectsCanBeDisabledUsingDeprecatedProperty() {
+		bind("server.tomcat.use-relative-redirects=false");
+		assertThat(this.tomcatProperties.getServlet().isUseRelativeRedirects()).isFalse();
+		TomcatWebServer server = customizeAndGetServer();
+		Context context = (Context) server.getTomcat().getHost().findChildren()[0];
+		assertThat(context.getUseRelativeRedirects()).isFalse();
 	}
 
 	private void bind(String... inlinedProperties) {

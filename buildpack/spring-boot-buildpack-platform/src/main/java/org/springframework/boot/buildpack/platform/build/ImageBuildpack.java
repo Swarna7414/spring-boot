@@ -1,17 +1,6 @@
 /*
- * Copyright 2012-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.boot.buildpack.platform.build;
@@ -49,6 +38,7 @@ import org.springframework.util.StreamUtils;
  *
  * @author Scott Frederick
  * @author Phillip Webb
+ * @author Junhwan Choi
  */
 final class ImageBuildpack implements Buildpack {
 
@@ -132,15 +122,40 @@ final class ImageBuildpack implements Buildpack {
 
 		private Path createLayerFile(TarArchive tarArchive) throws IOException {
 			Path sourceTarFile = Files.createTempFile("create-builder-scratch-source-", null);
-			try (OutputStream out = Files.newOutputStream(sourceTarFile)) {
-				tarArchive.writeTo(out);
+			try {
+				try (OutputStream out = Files.newOutputStream(sourceTarFile)) {
+					tarArchive.writeTo(out);
+				}
+				Path layerFile = Files.createTempFile("create-builder-scratch-", null);
+				try {
+					writeLayerFile(layerFile, sourceTarFile);
+				}
+				catch (IOException | RuntimeException ex) {
+					try {
+						Files.deleteIfExists(layerFile);
+					}
+					catch (IOException suppressed) {
+						ex.addSuppressed(suppressed);
+					}
+					throw ex;
+				}
+				return layerFile;
 			}
-			Path layerFile = Files.createTempFile("create-builder-scratch-", null);
+			finally {
+				Files.deleteIfExists(sourceTarFile);
+			}
+		}
+
+		private void writeLayerFile(Path layerFile, Path sourceTarFile) throws IOException {
 			try (TarArchiveOutputStream out = new TarArchiveOutputStream(Files.newOutputStream(layerFile))) {
 				try (TarArchiveInputStream in = new TarArchiveInputStream(Files.newInputStream(sourceTarFile))) {
 					out.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX);
 					TarArchiveEntry entry = in.getNextEntry();
 					while (entry != null) {
+						String entryName = entry.getName();
+						Path entryPath = Path.of(entryName);
+						Assert.state(entryPath.toAbsolutePath().equals(entryPath.toAbsolutePath().normalize()),
+								() -> "Malformed zip entry name '%s'".formatted(entryName));
 						out.putArchiveEntry(entry);
 						StreamUtils.copy(in, out);
 						out.closeArchiveEntry();
@@ -149,14 +164,14 @@ final class ImageBuildpack implements Buildpack {
 					out.finish();
 				}
 			}
-			return layerFile;
 		}
 
 		void apply(IOConsumer<Layer> layers) throws IOException {
 			for (Path path : this.layerFiles) {
 				layers.accept(Layer.fromTarArchive((out) -> {
-					InputStream in = Files.newInputStream(path);
-					StreamUtils.copy(in, out);
+					try (InputStream in = Files.newInputStream(path)) {
+						StreamUtils.copy(in, out);
+					}
 				}));
 				Files.delete(path);
 			}
